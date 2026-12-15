@@ -1,29 +1,75 @@
 # CLAUDE.md — sisventas-v2/migracion-datos
 
 Guía para Claude Code en este repo. Spec: [`../../.specs/plan-migracion.md`](../../.specs/plan-migracion.md), ADR-017
-(herramienta de migración) y la sección "Modelo de datos y migración" del `design.md` de cada componente
+(herramienta de migración, aceptada) y la sección "Modelo de datos y migración" del `design.md` de cada componente
 (`../../.specs/<NN-componente>/`). Estructura de repos: ADR-018 (`../../.specs/adr/`).
 
 ## Qué es
 
 CLI ETL en Go (ADR-017): lee el MySQL legado **solo con `SELECT`** y carga cada servicio v2 (un módulo por dueño).
-Solo local (R18).
+Solo local (R18): en producción no se migra nada.
+
+| Módulo | Tarea | Spec |
+|---|---|---|
+| `identidad` | `02-identidad` T7 | H-IDN-08, design §6.4 y §7; decisiones R146–R151 (`preguntas.md`) |
 
 ## Comandos
 
-(Se completan con el primer módulo.)
+Requiere `../plataforma` (versions.env, `.env` con `SV_IDP_CLIENT_MIGRACION_SECRET` y `SV_IDP_MIGRACION_HABILITADO=true`,
+identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../caracterizacion`
+(`task -d ../caracterizacion legado:snapshot`, volumen `sv-legado-snapshot`).
+
+- `task env` — `.env` desde `.env.example` (`SV_MIG_MYSQL_*` y `SV_MIG_CLAVE_PRUEBA` al azar; la clave se puede
+  reemplazar en `.env` por una fácil de recordar, ≥ 10 caracteres).
+- `task mysql:up` / `task mysql:down` — MySQL de prueba (`mysql-prueba`) desde el snapshot; datadir tmpfs (cada `up`
+  arranca limpio).
+- `task identidad -- --dry-run` — informe sin escribir (no se conecta al IdP). `task identidad` — carga real; repetible
+  (la 2.ª corrida informa "Sin cambios"). Salida en `salida/` (ignorada por git): `identidad-plan.json`,
+  `identidad-resultado.json`, `identidad-mapa.json` (`legacy_user_id → sub`, `legacy_empresa_id → tenant_id`).
+- `task test` (unitarias; una sola: `task test -- -run TestPlanificar_Reglas ./internal/identidad`), `task test:race`
+  (contenedor, con cobertura), `task lint` (golangci-lint en contenedor, incluye `-tags integracion`), `task secretos`.
+- `task test:integracion` — reinicia `mysql-prueba`, corre `test/integracion` en el contenedor `pruebas`. **Borra del IdP
+  todos los usuarios y organizaciones con `legacy_user_id`/`legacy_empresa_id`** y los vuelve a cargar (los `tenant_id`
+  cambian); al final deja los usuarios reales del snapshot y borra lo sintético.
 
 ## Arquitectura
 
-(Se completa con el primer módulo.)
+- `cmd/migracion-datos`: `identidad [--dry-run] [--salida DIR] [--timeout 5m]`. Config por entorno: `SV_MIG_MYSQL_DSN`,
+  `SV_MIG_IDP_ADMIN_URL`, `SV_MIG_CLAVE_PRUEBA`, `SV_IDP_TOKEN_URL|CLIENT_ID|CLIENT_SECRET` (svc-migracion,
+  `libs-go/auth.TokenSource` + `auth.Transport`). Log JSON (`obs.NewJSONLogger`) a stderr; informe a stdout.
+- `internal/legado`: dos consultas **fijas** (`ConsultaUsuarios`, `ConsultaEmpresas`) y `Columnas` (las únicas que se
+  leen). Nunca `password`, `remember_token` ni `verification_token` (prueba sobre el texto + usuario MySQL
+  `sv_mig_lectura` con `GRANT SELECT` por columna en la integración: leer otra da el error 1143).
+- `internal/identidad`: `Planificar` (puro) → `Plan` (a cargar, excluidos con motivo, duplicados, organizaciones);
+  `Cargar` (idempotente, interfaz `IdP`): organización por `legacy_empresa_id` (alias = `tenant_id` UUIDv7 nuevo, R149;
+  atributos `ruc`, `mfa_obligatorio_admins=false`), grupos `rol-<rol>` con su rol de `sisventas-api`, usuario por
+  `legacy_user_id` (email = username, `emailVerified`, `mfa_requerido=false`, `username_legado`; contraseña
+  `SV_MIG_CLAVE_PRUEBA` **solo al crear**, sin `UPDATE_PASSWORD`, R148), membresía y grupos por empresa (quita los
+  `rol-*` que ya no corresponden), `platform-admin`. Un email del IdP sin `legacy_user_id` no se toca (fallo
+  `ErrConflictoEmail`). Errores por elemento → `Fallos` (la CLI sale con 1); deadline/cancelación cortan.
+- Reglas de mapeo (R146): tipos 1–3 → `platform-admin`; 5–10 → roles de empresa (§6.4); 5–6 sin empresa →
+  `platform-admin`; 7–10 sin empresa, 4, 11 y otros → excluidos; `borrado = 1` → excluido; mismo email → un usuario con
+  roles por empresa (si mezcla plataforma y empresa → todos excluidos).
+- `internal/kcadmin`: cliente mínimo de la Admin API (ctx en cada llamada). svc-migracion no lee los roles del realm:
+  `platform-admin` sale de `/role-mappings/realm/available` (FGAP solo le deja asignar ese). Grupos sin `id` al crear.
+- `compose.migracion.yaml` (siempre `-p sv-migracion`: `../plataforma/.env` define `COMPOSE_PROJECT_NAME`): `mysql-prueba`
+  (red `sv-mig` interna; `mysql/init/10-restaurar.sh` carga el snapshot y crea `sv_mig_lectura`), `cli` (imagen
+  distroless; `sv-mig` + `sv-internal` → `http://keycloak:8080`) y `pruebas` (Go test; además `sv-edge` y
+  `auth.<dominio>` → host-gateway con la CA de mkcert para el login real).
+- Permisos de svc-migracion en `../identidad` (R147): FGAP v2 compartido con svc-organizacion (`pol-svc-admin-api`) +
+  `map-role` sobre `platform-admin` y `view` sobre `sisventas-api` (`pol-svc-migracion`); `view-users` y
+  `view-organizations` (sin ellos los listados filtrados por FGAP salen vacíos). Cliente habilitado solo si
+  `SV_IDP_MIGRACION_HABILITADO=true`.
+- Pendiente: el mapa va a la BD de `03-organizacion` cuando exista (hoy, `salida/identidad-mapa.json`).
 
 ## Reglas de oro
 
 - No modificar nada fuera de `sisventas-v2/`. El legado (`Angular-Frontend`, `Java-Backend`, `bd`) es solo lectura.
-- Nunca leer ni escribir el MySQL local del host (`MySQL80:3306`) en pruebas: solo el MySQL de prueba cargado desde el
-  snapshot de `legado-ref`.
-- Sin secretos en git: `.env`, certificados y llaves están en `.gitignore`; `gitleaks detect` debe salir limpio. No copiar
-  secretos del legado. Las columnas de credenciales del legado no se leen.
+- Nunca leer ni escribir el MySQL local del host (`MySQL80:3306`) en pruebas: solo `mysql-prueba` (la integración exige
+  `@tcp(mysql-prueba:` en los DSN). Datos sintéticos de prueba: ids > 9000, emails `@ejemplo.test`.
+- Sin secretos en git: `.env`, `salida/`, certificados y llaves están en `.gitignore`; `gitleaks detect` debe salir
+  limpio. No copiar secretos del legado. Las columnas de credenciales del legado no se leen. La clave de prueba no se
+  imprime.
 - E/S no bloqueante, deadlines y cancelación (ADR-007). Multiempresa: tenant del token + RLS (ADR-005).
 - Si una decisión no está en la spec o en una ADR aceptada: detenerse y preguntar.
 - Rama principal `master`. Una tarea de `tasks.md` = una rama `tarea/<spec>-<Tn>` = un PR. Commits convencionales. Sin

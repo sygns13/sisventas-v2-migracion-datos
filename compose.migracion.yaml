@@ -1,0 +1,118 @@
+# Compose de migracion-datos (solo local, R18; ADR-017). No usar directo: `task mysql:up`, `task identidad`,
+# `task test:integracion`. Variables: ../plataforma/versions.env, versions.env, ../plataforma/.env y .env.
+#
+# - mysql-prueba: MySQL 8.0.28 con el snapshot de legado-ref (volumen sv-legado-snapshot de caracterizacion, solo
+#   lectura). Datadir en tmpfs: cada `up` arranca desde el snapshot (las preparaciones de las pruebas no quedan).
+#   Red sv-mig interna: no alcanza el MySQL del host (MySQL80:3306) aunque se configure mal.
+# - cli (perfil cli): la CLI; lee mysql-prueba con el usuario de solo lectura y escribe en el IdP por
+#   http://keycloak:8080 (red sv-internal de plataforma) con la cuenta svc-migracion.
+# - pruebas (perfil pruebas): `go test -tags integracion` con la misma configuración, el DSN root de la copia (para la
+#   preparación SQL) y el login por la URL pública (https://auth.<dominio> → host-gateway, CA de mkcert).
+# Proyecto: siempre con -p sv-migracion (el Taskfile lo pone): ../plataforma/.env define COMPOSE_PROJECT_NAME.
+name: sv-migracion
+
+x-endurecido: &endurecido
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-entorno-carga: &entorno-carga
+  SV_MIG_MYSQL_DSN: sv_mig_lectura:${SV_MIG_MYSQL_LECTURA_PASSWORD:?falta .env (task env)}@tcp(mysql-prueba:3306)/sisventas2019?timeout=5s&readTimeout=30s
+  SV_MIG_IDP_ADMIN_URL: http://keycloak:8080/admin/realms/sisventas
+  SV_MIG_CLAVE_PRUEBA: ${SV_MIG_CLAVE_PRUEBA:?falta .env (task env)}
+  SV_IDP_TOKEN_URL: http://keycloak:8080/realms/sisventas/protocol/openid-connect/token
+  SV_IDP_CLIENT_ID: svc-migracion
+  SV_IDP_CLIENT_SECRET: ${SV_IDP_CLIENT_MIGRACION_SECRET:?falta ../plataforma/.env (task -d ../plataforma env)}
+
+services:
+  mysql-prueba:
+    image: ${SV_IMG_MYSQL_LEGADO:?falta versions.env}
+    command:
+      - --default-authentication-plugin=mysql_native_password
+      - --sql-mode=STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+    environment:
+      MYSQL_ROOT_PASSWORD: ${SV_MIG_MYSQL_ROOT_PASSWORD:?falta .env (task env)}
+      MYSQL_DATABASE: sisventas2019
+      SV_MIG_MYSQL_LECTURA_PASSWORD: ${SV_MIG_MYSQL_LECTURA_PASSWORD:?falta .env (task env)}
+    tmpfs:
+      - /var/lib/mysql:size=1g
+    volumes:
+      - sv-legado-snapshot:/snapshot:ro
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    networks: [sv-mig]
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      # TCP en 127.0.0.1: el servidor temporal del init no escucha en TCP, así que "healthy" = init terminado
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+
+  cli:
+    <<: *endurecido
+    build:
+      context: .
+      additional_contexts:
+        libs-go: ../libs-go
+      args:
+        SV_IMG_GO: ${SV_IMG_GO:?falta ../plataforma/versions.env}
+        SV_IMG_DISTROLESS: ${SV_IMG_DISTROLESS:?falta ../plataforma/versions.env}
+    image: sisventas-v2/migracion-datos:local
+    profiles: [cli]
+    restart: "no"
+    read_only: true
+    depends_on:
+      mysql-prueba: { condition: service_healthy }
+    environment:
+      <<: *entorno-carga
+    volumes:
+      - ./salida:/salida
+    networks: [sv-mig, sv-internal]
+
+  pruebas:
+    <<: *endurecido
+    image: ${SV_IMG_GO_TEST:?falta ../plataforma/versions.env}
+    profiles: [pruebas]
+    restart: "no"
+    depends_on:
+      mysql-prueba: { condition: service_healthy }
+    working_dir: /w/migracion-datos
+    environment:
+      <<: *entorno-carga
+      SV_MIG_MYSQL_DSN_ADMIN: root:${SV_MIG_MYSQL_ROOT_PASSWORD:?falta .env (task env)}@tcp(mysql-prueba:3306)/sisventas2019?timeout=5s&multiStatements=true
+      SV_IDP_ISSUER: https://auth.${SV_DOMINIO:-sisventas.localhost}/realms/sisventas
+      SV_IDP_ADMIN_USER: ${SV_IDP_ADMIN_USER:?falta ../plataforma/.env}
+      SV_IDP_ADMIN_PASSWORD: ${SV_IDP_ADMIN_PASSWORD:?falta ../plataforma/.env}
+      SSL_CERT_FILE: /ca/rootCA.pem
+      GOFLAGS: -buildvcs=false
+    command: ["go", "test", "-tags", "integracion", "-count=1", "-v", "./test/integracion/..."]
+    volumes:
+      - ..:/w
+      - sv-gomodcache:/go/pkg/mod
+      - sv-gobuildcache:/root/.cache/go-build
+      # CA de mkcert: la pone task test:integracion (mkcert -CAROOT)
+      - ${SV_MKCERT_CAROOT:-./sin-ca}/rootCA.pem:/ca/rootCA.pem:ro
+    extra_hosts:
+      - "auth.${SV_DOMINIO:-sisventas.localhost}:host-gateway"
+      - "app.${SV_DOMINIO:-sisventas.localhost}:host-gateway"
+    # sv-edge: salida al host (login por Traefik) y a internet (go mod download)
+    networks: [sv-mig, sv-internal, sv-edge]
+
+networks:
+  sv-mig:
+    name: sv-mig
+    internal: true
+  sv-internal:
+    external: true
+  sv-edge:
+    external: true
+
+volumes:
+  # De caracterizacion (task -d ../caracterizacion legado:snapshot). Contiene hashes del legado: nunca sale del volumen
+  sv-legado-snapshot:
+    external: true
+  sv-gomodcache:
+    external: true
+  sv-gobuildcache:
+    external: true

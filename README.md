@@ -5,3 +5,23 @@ dueño (`trazabilidad.md` §2). La carga es **solo local** (R18): en producción
 
 Spec: [`../../.specs/plan-migracion.md`](../../.specs/plan-migracion.md) y la sección "Modelo de datos y migración" del
 `design.md` de cada componente. Guía para Claude Code: [`CLAUDE.md`](CLAUDE.md).
+
+## Módulos
+
+| Módulo | Tarea | Qué carga |
+|---|---|---|
+| `identidad` | `02-identidad` T7 | Usuarios de prueba y empresas → usuarios, organizaciones y grupos `rol-*` de Keycloak |
+
+## Uso rápido
+
+```powershell
+task env                        # .env desde .env.example (claves al azar; ver SV_MIG_CLAVE_PRUEBA)
+task mysql:up                   # MySQL de prueba con el snapshot de legado-ref (nunca el MySQL del host)
+task identidad -- --dry-run     # informe sin escribir nada
+task identidad                  # carga en el IdP del compose; repetible
+task test                       # unitarias
+task test:integracion           # MySQL de prueba + Keycloak del compose
+```
+
+Requisitos: `../plataforma` con la identidad levantada (`task -d ../plataforma up:identidad`) y el snapshot de
+`../caracterizacion` (`task -d ../caracterizacion legado:snapshot`).
