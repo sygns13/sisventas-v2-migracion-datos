@@ -1,0 +1,9 @@
+.git
+.github
+test
+*.md
+Taskfile.yml
+compose.*.yaml
+.env*
+salida
+mysql
