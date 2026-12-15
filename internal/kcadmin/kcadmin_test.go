@@ -2,6 +2,9 @@ package kcadmin
 
 import (
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha512"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -248,5 +251,38 @@ func TestMiembros(t *testing.T) {
 	}
 	if os, err := c.ListarOrganizaciones(ctx); err != nil || len(os) != 1 {
 		t.Errorf("organizaciones = %v %v", os, err)
+	}
+}
+
+func TestCredencialHash(t *testing.T) {
+	c, err := CredencialHash("123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(c)
+	if strings.Contains(string(b), `"value":"123"`) || strings.Contains(string(b), `"value":`+`"`+`123`) {
+		t.Fatalf("la clave va en claro: %s", b)
+	}
+	var cd struct {
+		HashIterations int    `json:"hashIterations"`
+		Algorithm      string `json:"algorithm"`
+	}
+	var sd struct{ Value, Salt string }
+	if err := json.Unmarshal([]byte(c.CredentialData), &cd); err != nil || cd.Algorithm != "pbkdf2-sha512" || cd.HashIterations != 210000 {
+		t.Fatalf("credentialData = %s (%v)", c.CredentialData, err)
+	}
+	if err := json.Unmarshal([]byte(c.SecretData), &sd); err != nil {
+		t.Fatal(err)
+	}
+	sal, _ := base64.StdEncoding.DecodeString(sd.Salt)
+	h, _ := pbkdf2.Key(sha512.New, "123", sal, 210000, 64)
+	if len(sal) != 16 || sd.Value != base64.StdEncoding.EncodeToString(h) || c.Type != "password" || c.Temporary {
+		t.Fatalf("secretData no corresponde: %+v", c)
+	}
+	if !ComprobarCredencial(c, "123") || ComprobarCredencial(c, "1234") {
+		t.Fatal("ComprobarCredencial")
+	}
+	if c2, _ := CredencialHash("123"); c2.SecretData == c.SecretData {
+		t.Fatal("la sal no es aleatoria")
 	}
 }

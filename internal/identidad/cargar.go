@@ -24,7 +24,6 @@ const (
 	AttrRUC           = "ruc"
 	AttrMFAEmpresa    = "mfa_obligatorio_admins"
 	PrefijoGrupoRol   = "rol-"
-	LargoMinimoClave  = 10 // IDN-NF6: length(10) del realm
 )
 
 // IdP: operaciones de la Admin API que usa la carga (kcadmin.Cliente).
@@ -120,8 +119,15 @@ var ErrConflictoEmail = errors.New("el email ya existe en el IdP con otro origen
 // de contexto (deadline, cancelación) la cortan.
 func Cargar(ctx context.Context, idp IdP, p Plan, op Opciones) (Resultado, error) {
 	res := Resultado{Fallos: []Fallo{}, Mapa: Mapa{Empresas: []MapaEmpresa{}, Usuarios: []MapaUsuario{}}}
-	if len([]rune(op.ClavePrueba)) < LargoMinimoClave {
-		return res, fmt.Errorf("la clave de prueba debe tener al menos %d caracteres (política del realm, IDN-NF6)", LargoMinimoClave)
+	if op.ClavePrueba == "" {
+		return res, errors.New("falta la clave de prueba")
+	}
+	// Hash ya calculado, uno por corrida (todos llevan la misma clave): KC no
+	// le aplica la política del realm (length(10)), así la clave de prueba
+	// puede ser corta (R148, solo local).
+	cred, err := kcadmin.CredencialHash(op.ClavePrueba)
+	if err != nil {
+		return res, fmt.Errorf("hash de la clave de prueba: %w", err)
 	}
 	if op.NuevoTenantID == nil {
 		op.NuevoTenantID = uuid.NewV7
@@ -147,7 +153,7 @@ func Cargar(ctx context.Context, idp IdP, p Plan, op Opciones) (Resultado, error
 	}
 
 	for _, u := range p.Usuarios {
-		if err := cargarUsuario(ctx, idp, u, orgs, op, &res); err != nil {
+		if err := cargarUsuario(ctx, idp, u, orgs, cred, &res); err != nil {
 			if err := fallo(fmt.Sprintf("usuario %d", u.LegacyUserID), err); err != nil {
 				return res, err
 			}
@@ -200,7 +206,7 @@ func cargarEmpresa(ctx context.Context, idp IdP, e EmpresaPlan, op Opciones, res
 	return o.ID, nil
 }
 
-func cargarUsuario(ctx context.Context, idp IdP, u UsuarioPlan, orgs map[int64]string, op Opciones, res *Resultado) error {
+func cargarUsuario(ctx context.Context, idp IdP, u UsuarioPlan, orgs map[int64]string, cred kcadmin.Credencial, res *Resultado) error {
 	for _, m := range u.Membresias {
 		if _, ok := orgs[m.LegacyEmpresaID]; !ok {
 			return fmt.Errorf("la organización de la empresa %d no se cargó", m.LegacyEmpresaID)
@@ -235,7 +241,7 @@ func cargarUsuario(ctx context.Context, idp IdP, u UsuarioPlan, orgs map[int64]s
 	var sub string
 	if actual == nil {
 		deseado.Attributes = attrs
-		deseado.Credentials = []kcadmin.Credencial{{Type: "password", Value: op.ClavePrueba, Temporary: false}}
+		deseado.Credentials = []kcadmin.Credencial{cred}
 		sub, err = idp.CrearUsuario(ctx, deseado)
 		if err != nil {
 			return fmt.Errorf("crear usuario: %w", err)

@@ -17,13 +17,13 @@ import (
 // idpFalso: IdP en memoria con la semántica de la Admin API que usa Cargar.
 type idpFalso struct {
 	orgs       map[string]*kcadmin.Organizacion
-	miembros   map[string][]string         // org → usuarios
-	grupos     map[string][]kcadmin.Grupo  // org → grupos
-	rolesG     map[string][]string         // grupo → roles sisventas-api
-	miembrosG  map[string][]string         // grupo → usuarios
-	usuarios   map[string]*kcadmin.Usuario // id → usuario
-	clave      map[string]string           // id → contraseña
-	realm      map[string][]string         // id → roles de realm
+	miembros   map[string][]string           // org → usuarios
+	grupos     map[string][]kcadmin.Grupo    // org → grupos
+	rolesG     map[string][]string           // grupo → roles sisventas-api
+	miembrosG  map[string][]string           // grupo → usuarios
+	usuarios   map[string]*kcadmin.Usuario   // id → usuario
+	clave      map[string]kcadmin.Credencial // id → credencial al crear
+	realm      map[string][]string           // id → roles de realm
 	escrituras int
 	fallarEn   string // nombre del método que falla
 	n          int
@@ -32,7 +32,7 @@ type idpFalso struct {
 func nuevoIdP() *idpFalso {
 	return &idpFalso{orgs: map[string]*kcadmin.Organizacion{}, miembros: map[string][]string{}, grupos: map[string][]kcadmin.Grupo{},
 		rolesG: map[string][]string{}, miembrosG: map[string][]string{}, usuarios: map[string]*kcadmin.Usuario{},
-		clave: map[string]string{}, realm: map[string][]string{}}
+		clave: map[string]kcadmin.Credencial{}, realm: map[string][]string{}}
 }
 
 var errFalso = errors.New("falla simulada")
@@ -149,7 +149,7 @@ func (f *idpFalso) CrearUsuario(_ context.Context, u kcadmin.Usuario) (string, e
 	}
 	u.ID = f.id("usr")
 	if len(u.Credentials) == 1 {
-		f.clave[u.ID] = u.Credentials[0].Value
+		f.clave[u.ID] = u.Credentials[0]
 	}
 	u.Credentials = nil
 	f.usuarios[u.ID] = &u
@@ -192,7 +192,7 @@ func (f *idpFalso) grupoDe(org, nombre string) string {
 	return ""
 }
 
-const claveOK = "clave-de-prueba-1234"
+const claveOK = "123" // corta a propósito: va con hash, sin la política del realm (R148)
 
 func opciones() Opciones {
 	return Opciones{ClavePrueba: claveOK, NuevoTenantID: uuid.NewV7}
@@ -243,7 +243,7 @@ func TestCargar_CreaYEsIdempotente(t *testing.T) {
 		t.Errorf("usuario 8 = %+v", u8)
 	}
 	for id, sub := range subs {
-		if f.clave[sub] != claveOK {
+		if c := f.clave[sub]; c.Value != "" || !kcadmin.ComprobarCredencial(c, claveOK) {
 			t.Errorf("usuario %d sin la clave de prueba", id)
 		}
 	}
@@ -352,9 +352,9 @@ func TestCargar_FallaDeOrganizacion(t *testing.T) {
 	}
 }
 
-func TestCargar_ClaveCorta(t *testing.T) {
-	_, err := Cargar(context.Background(), nuevoIdP(), Planificar(datosSnapshot()), Opciones{ClavePrueba: "123"})
-	if err == nil || !strings.Contains(err.Error(), "10") {
+func TestCargar_SinClave(t *testing.T) {
+	_, err := Cargar(context.Background(), nuevoIdP(), Planificar(datosSnapshot()), Opciones{})
+	if err == nil || !strings.Contains(err.Error(), "clave") {
 		t.Fatalf("err = %v", err)
 	}
 }

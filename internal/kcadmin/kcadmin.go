@@ -11,6 +11,11 @@ package kcadmin
 import (
 	"bytes"
 	"context"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha512"
+	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,11 +68,75 @@ type Grupo struct {
 	Name string `json:"name"`
 }
 
-// Credencial al crear el usuario.
+// Credencial al crear el usuario. Con Value, KC aplica la política de
+// contraseñas del realm; con CredentialData + SecretData (hash ya calculado,
+// ver CredencialHash) la importa tal cual, sin aplicarla.
 type Credencial struct {
-	Type      string `json:"type"`
-	Value     string `json:"value"`
-	Temporary bool   `json:"temporary"`
+	Type           string `json:"type"`
+	Value          string `json:"value,omitempty"`
+	CredentialData string `json:"credentialData,omitempty"`
+	SecretData     string `json:"secretData,omitempty"`
+	Temporary      bool   `json:"temporary"`
+}
+
+// Parámetros del proveedor pbkdf2-sha512 de Keycloak (los de su fábrica por
+// defecto). Al primer login KC vuelve a hashear con el algoritmo del realm.
+const (
+	AlgoritmoHash   = "pbkdf2-sha512"
+	IteracionesHash = 210000
+	largoHash       = 64 // 512 bits
+	largoSal        = 16
+)
+
+type datosCredencial struct {
+	HashIterations       int               `json:"hashIterations"`
+	Algorithm            string            `json:"algorithm"`
+	AdditionalParameters map[string]string `json:"additionalParameters"`
+}
+
+type secretoCredencial struct {
+	Value                string            `json:"value"`
+	Salt                 string            `json:"salt"`
+	AdditionalParameters map[string]string `json:"additionalParameters"`
+}
+
+// CredencialHash arma una credencial de contraseña con el hash PBKDF2-SHA512
+// ya calculado (sal aleatoria). Keycloak no le aplica la política del realm:
+// solo para los usuarios de prueba de la carga local (R148).
+func CredencialHash(clave string) (Credencial, error) {
+	sal := make([]byte, largoSal)
+	if _, err := rand.Read(sal); err != nil {
+		return Credencial{}, err
+	}
+	h, err := pbkdf2.Key(sha512.New, clave, sal, IteracionesHash, largoHash)
+	if err != nil {
+		return Credencial{}, err
+	}
+	cd, err := json.Marshal(datosCredencial{IteracionesHash, AlgoritmoHash, map[string]string{}})
+	if err != nil {
+		return Credencial{}, err
+	}
+	sd, err := json.Marshal(secretoCredencial{base64.StdEncoding.EncodeToString(h), base64.StdEncoding.EncodeToString(sal), map[string]string{}})
+	if err != nil {
+		return Credencial{}, err
+	}
+	return Credencial{Type: "password", CredentialData: string(cd), SecretData: string(sd)}, nil
+}
+
+// ComprobarCredencial dice si c (de CredencialHash) corresponde a clave.
+func ComprobarCredencial(c Credencial, clave string) bool {
+	var cd datosCredencial
+	var sd secretoCredencial
+	if json.Unmarshal([]byte(c.CredentialData), &cd) != nil || json.Unmarshal([]byte(c.SecretData), &sd) != nil || cd.Algorithm != AlgoritmoHash {
+		return false
+	}
+	sal, err1 := base64.StdEncoding.DecodeString(sd.Salt)
+	want, err2 := base64.StdEncoding.DecodeString(sd.Value)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	h, err := pbkdf2.Key(sha512.New, clave, sal, cd.HashIterations, len(want))
+	return err == nil && subtle.ConstantTimeCompare(h, want) == 1
 }
 
 // Usuario del IdP.

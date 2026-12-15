@@ -11,7 +11,7 @@ Solo local (R18): en producción no se migra nada.
 
 | Módulo | Tarea | Spec |
 |---|---|---|
-| `identidad` | `02-identidad` T7 | H-IDN-08, design §6.4 y §7; decisiones R146–R151 (`preguntas.md`) |
+| `identidad` | `02-identidad` T7 | H-IDN-08, design §6.4 y §7; decisiones R146–R153 (`preguntas.md`) |
 
 ## Comandos
 
@@ -19,8 +19,8 @@ Requiere `../plataforma` (versions.env, `.env` con `SV_IDP_CLIENT_MIGRACION_SECR
 identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../caracterizacion`
 (`task -d ../caracterizacion legado:snapshot`, volumen `sv-legado-snapshot`).
 
-- `task env` — `.env` desde `.env.example` (`SV_MIG_MYSQL_*` y `SV_MIG_CLAVE_PRUEBA` al azar; la clave se puede
-  reemplazar en `.env` por una fácil de recordar, ≥ 10 caracteres).
+- `task env` — `.env` desde `.env.example` (`SV_MIG_MYSQL_*` y `SV_MIG_CLAVE_PRUEBA` al azar; la clave de prueba
+  local es `123`, R152: reemplazarla en `.env`).
 - `task mysql:up` / `task mysql:down` — MySQL de prueba (`mysql-prueba`) desde el snapshot; datadir tmpfs (cada `up`
   arranca limpio).
 - `task identidad -- --dry-run` — informe sin escribir (no se conecta al IdP). `task identidad` — carga real; repetible
@@ -44,7 +44,9 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
   `Cargar` (idempotente, interfaz `IdP`): organización por `legacy_empresa_id` (alias = `tenant_id` UUIDv7 nuevo, R149;
   atributos `ruc`, `mfa_obligatorio_admins=false`), grupos `rol-<rol>` con su rol de `sisventas-api`, usuario por
   `legacy_user_id` (email = username, `emailVerified`, `mfa_requerido=false`, `username_legado`; contraseña
-  `SV_MIG_CLAVE_PRUEBA` **solo al crear**, sin `UPDATE_PASSWORD`, R148), membresía y grupos por empresa (quita los
+  `SV_MIG_CLAVE_PRUEBA` **solo al crear**, sin `UPDATE_PASSWORD`, R148; va con el hash PBKDF2-SHA512 ya calculado
+  (`kcadmin.CredencialHash`, uno por corrida): KC no aplica la política del realm a una credencial importada, así la
+  clave puede ser corta sin relajar `length(10)` para el resto de las cuentas, R152), membresía y grupos por empresa (quita los
   `rol-*` que ya no corresponden), `platform-admin`. Un email del IdP sin `legacy_user_id` no se toca (fallo
   `ErrConflictoEmail`). Errores por elemento → `Fallos` (la CLI sale con 1); deadline/cancelación cortan.
 - Reglas de mapeo (R146): tipos 1–3 → `platform-admin`; 5–10 → roles de empresa (§6.4); 5–6 sin empresa →
