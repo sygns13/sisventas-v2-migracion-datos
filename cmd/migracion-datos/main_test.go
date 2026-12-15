@@ -1,0 +1,24 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestRun_Argumentos(t *testing.T) {
+	var b bytes.Buffer
+	if err := run(nil, &b); err == nil {
+		t.Error("sin módulo debe fallar")
+	}
+	if err := run([]string{"otro"}, &b); err == nil {
+		t.Error("módulo desconocido debe fallar")
+	}
+	if err := run([]string{"identidad", "--no-existe"}, &b); err == nil {
+		t.Error("flag desconocido debe fallar")
+	}
+	t.Setenv("SV_MIG_MYSQL_DSN", "")
+	if err := run([]string{"identidad", "--dry-run"}, &b); err == nil || !strings.Contains(err.Error(), "SV_MIG_MYSQL_DSN") {
+		t.Errorf("sin DSN: %v", err)
+	}
+}

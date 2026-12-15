@@ -1,0 +1,90 @@
+# Tareas de migracion-datos (go-task; ADR-017). Solo local (R18).
+# Requiere ../plataforma (versions.env, .env con SV_IDP_CLIENT_MIGRACION_SECRET, identidad levantada) y el snapshot de
+# ../caracterizacion (volumen sv-legado-snapshot).
+version: "3"
+
+dotenv: [".env", "versions.env", "../plataforma/versions.env"]
+
+vars:
+  PS: '{{if eq OS "windows"}}powershell{{else}}pwsh{{end}} -NoProfile -ExecutionPolicy Bypass -File'
+  # -p fijo: ../plataforma/.env define COMPOSE_PROJECT_NAME=sisventas-v2 y, sin -p, este compose entraría en ese proyecto
+  # (y --remove-orphans borraría los contenedores de plataforma).
+  COMPOSE: >-
+    docker compose -p sv-migracion --env-file ../plataforma/versions.env --env-file versions.env --env-file ../plataforma/.env
+    --env-file .env -f compose.migracion.yaml
+  RAIZ: "{{.ROOT_DIR}}/.."
+  GOCACHE_VOL: -v sv-gomodcache:/go/pkg/mod -v sv-gobuildcache:/root/.cache/go-build
+
+tasks:
+  default:
+    cmds: [task --list]
+    silent: true
+
+  env:
+    desc: Genera .env desde .env.example con valores aleatorios (no cambia los existentes)
+    cmds:
+      - '{{.PS}} ../plataforma/scripts/generar-env.ps1 -Ejemplo "{{.ROOT_DIR}}/.env.example" -Destino "{{.ROOT_DIR}}/.env"'
+
+  build:
+    desc: Compila la CLI
+    cmds: [go build ./...]
+
+  test:
+    desc: "Pruebas unitarias (sin Docker). Una sola: task test -- -run TestPlanificar_Reglas ./internal/identidad"
+    cmds: ["go test -count=1 {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}"]
+
+  test:race:
+    desc: Pruebas unitarias con -race y cobertura en contenedor (en Windows no hay gcc de 64 bits)
+    cmds:
+      - >-
+        docker run --rm -v "{{.RAIZ}}:/w" {{.GOCACHE_VOL}}
+        -e GOFLAGS=-buildvcs=false -e CGO_ENABLED=1 -w /w/migracion-datos {{.SV_IMG_GO_TEST}} go test -race -count=1 -cover ./...
+
+  lint:
+    desc: golangci-lint (contenedor)
+    cmds:
+      - >-
+        docker run --rm -v "{{.RAIZ}}:/w" {{.GOCACHE_VOL}} -v sv-golangcicache:/root/.cache/golangci-lint
+        -e GOFLAGS=-buildvcs=false -w /w/migracion-datos {{.SV_IMG_GOLANGCI}} golangci-lint run --build-tags integracion ./...
+
+  secretos:
+    desc: Escaneo de secretos de la historia git (igual que CI)
+    cmds: [gitleaks detect --redact]
+
+  mysql:up:
+    desc: "MySQL de prueba desde el snapshot de legado-ref (datadir tmpfs: arranca limpio). Requiere task -d ../caracterizacion legado:snapshot"
+    deps: [env]
+    cmds:
+      - "{{.COMPOSE}} up -d --wait --wait-timeout 180 mysql-prueba"
+
+  mysql:down:
+    desc: Detiene el MySQL de prueba (se pierden los datos de la copia)
+    cmds:
+      - "{{.COMPOSE}} --profile '*' down --remove-orphans"
+
+  imagen:
+    desc: Construye la imagen de la CLI
+    deps: [env]
+    cmds:
+      - "{{.COMPOSE}} --profile cli build cli"
+
+  identidad:
+    desc: "Módulo identidad (02 T7): task identidad -- --dry-run | task identidad. Informe y mapa en salida/ (ignorada por git)"
+    deps: [mysql:up, imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli identidad --salida /salida {{.CLI_ARGS}}"
+
+  test:integracion:
+    desc: "Integración (02 T7): MySQL de prueba recién restaurado + Keycloak del compose (task -d ../plataforma up:identidad)"
+    deps: [env]
+    vars:
+      CAROOT:
+        sh: mkcert -CAROOT
+    env:
+      SV_MKCERT_CAROOT: "{{.CAROOT}}"
+    cmds:
+      - docker volume create sv-gomodcache
+      - docker volume create sv-gobuildcache
+      - "{{.COMPOSE}} --profile '*' down --remove-orphans"
+      - "{{.COMPOSE}} up -d --wait --wait-timeout 180 mysql-prueba"
+      - "{{.COMPOSE}} --profile pruebas run --rm --no-deps pruebas"
