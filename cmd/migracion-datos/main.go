@@ -1,11 +1,20 @@
 // CLI de la migración de datos del legado a la v2 (ADR-017). Solo local (R18).
 //
 //	migracion-datos identidad [--dry-run] [--salida DIR] [--timeout 5m]
+//	migracion-datos organizacion [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]
 //
 // identidad (02-identidad T7, H-IDN-08): lee users/datos_users/empresas del
 // MySQL legado (consultas fijas, sin credenciales) y crea en el IdP las
 // organizaciones (alias = tenant_id), los grupos rol-* y los usuarios con
 // legacy_user_id. --dry-run solo informa (no se conecta al IdP).
+//
+// organizacion (03-organizacion T10, design §8): lee empresas, almacens,
+// configs, datos_users, users.almacen_id, tipo_documentos, la geografía y la
+// primera venta; carga la BD de Organización (rol de la app, RLS, upsert por
+// legacy_id), asegura la organización y sus grupos rol-* en el IdP y pide un
+// OrganizacionSnapshot por tenant (gRPC). Requiere identidad antes.
+// --dry-run solo informa (lee el catálogo de la BD); --verificar compara la
+// BD y el IdP con el plan al final (con --dry-run, sin cargar).
 //
 // Configuración (entorno):
 //
@@ -13,6 +22,8 @@
 //	SV_MIG_IDP_ADMIN_URL    p. ej. http://keycloak:8080/admin/realms/sisventas
 //	SV_MIG_CLAVE_PRUEBA     contraseña fija de los usuarios de prueba (≥ 10, R148)
 //	SV_IDP_TOKEN_URL, SV_IDP_CLIENT_ID, SV_IDP_CLIENT_SECRET   cuenta svc-migracion
+//	SV_MIG_PG_DSN           organizacion: DSN del rol organizacion_app
+//	SV_MIG_ORG_GRPC         organizacion: gRPC interno (p. ej. organizacion:9090)
 package main
 
 import (
@@ -28,7 +39,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/sygns13/sisventas-v2-libs-go/auth"
 	"github.com/sygns13/sisventas-v2-libs-go/config"
@@ -52,6 +63,13 @@ type ConfigIdP struct {
 	Timeout     time.Duration `env:"IDP_TIMEOUT" default:"15s"`
 }
 
+// ConfigOrganizacion: destino del módulo organizacion.
+type ConfigOrganizacion struct {
+	PGDSN       string        `env:"PG_DSN" required:"true"`
+	GRPC        string        `env:"ORG_GRPC" default:"organizacion:9090"`
+	GRPCTimeout time.Duration `env:"ORG_GRPC_TIMEOUT" default:"30s"`
+}
+
 func main() {
 	slog.SetDefault(obs.NewJSONLogger(os.Stderr, slog.LevelInfo))
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -62,24 +80,42 @@ func main() {
 
 func uso(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "uso: migracion-datos identidad [--dry-run] [--salida DIR] [--timeout 5m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos organizacion [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos organizacion-vaciar [--si] [--empresa ID] [--timeout 1m]")
 }
 
 func run(args []string, out io.Writer) error {
-	if len(args) == 0 || args[0] != "identidad" {
+	if len(args) == 0 {
 		uso(os.Stderr)
-		return errors.New("módulo desconocido o faltante")
+		return errors.New("módulo faltante")
 	}
+	switch args[0] {
+	case "identidad":
+		return runIdentidad(args[1:], out)
+	case "organizacion":
+		return runOrganizacion(args[1:], out)
+	case "organizacion-vaciar":
+		return runVaciar(args[1:], out)
+	}
+	uso(os.Stderr)
+	return errors.New("módulo desconocido")
+}
+
+func contexto(timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	return ctx, func() { cancel(); stop() }
+}
+
+func runIdentidad(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("identidad", flag.ContinueOnError)
 	seco := fs.Bool("dry-run", false, "solo informa; no escribe en el IdP")
 	salida := fs.String("salida", "salida", "carpeta del informe y del mapa (ignorada por git)")
 	timeout := fs.Duration("timeout", 5*time.Minute, "deadline de toda la corrida")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(args); err != nil {
 		return err
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, *timeout)
+	ctx, cancel := contexto(*timeout)
 	defer cancel()
 
 	p, err := planificar(ctx)
@@ -120,11 +156,7 @@ func run(args []string, out io.Writer) error {
 }
 
 func planificar(ctx context.Context) (identidad.Plan, error) {
-	cfg, err := config.Load[ConfigMySQL]("SV_MIG")
-	if err != nil {
-		return identidad.Plan{}, err
-	}
-	db, err := sql.Open("mysql", cfg.DSN)
+	db, err := abrirMySQL()
 	if err != nil {
 		return identidad.Plan{}, err
 	}
@@ -136,20 +168,43 @@ func planificar(ctx context.Context) (identidad.Plan, error) {
 	return identidad.Planificar(d), nil
 }
 
+// abrirMySQL: el origen legado, con parseTime (fechas de configs y ventas).
+func abrirMySQL() (*sql.DB, error) {
+	cfg, err := config.Load[ConfigMySQL]("SV_MIG")
+	if err != nil {
+		return nil, err
+	}
+	mc, err := mysql.ParseDSN(cfg.DSN)
+	if err != nil {
+		return nil, fmt.Errorf("SV_MIG_MYSQL_DSN: %w", err)
+	}
+	mc.ParseTime = true
+	return sql.Open("mysql", mc.FormatDSN())
+}
+
 func cargar(ctx context.Context, p identidad.Plan) (identidad.Resultado, error) {
-	cfg, err := config.Load[ConfigIdP]("SV_MIG")
+	cli, cfg, _, err := clienteIdP()
 	if err != nil {
 		return identidad.Resultado{}, err
+	}
+	return identidad.Cargar(ctx, cli, p, identidad.Opciones{ClavePrueba: cfg.ClavePrueba})
+}
+
+// clienteIdP: Admin API con el token de svc-migracion.
+func clienteIdP() (*kcadmin.Cliente, ConfigIdP, *auth.TokenSource, error) {
+	cfg, err := config.Load[ConfigIdP]("SV_MIG")
+	if err != nil {
+		return nil, cfg, nil, err
 	}
 	cfgSvc, err := config.Load[auth.ConfigServicio]("SV_IDP")
 	if err != nil {
-		return identidad.Resultado{}, err
+		return nil, cfg, nil, err
 	}
 	ts, err := auth.NuevoTokenSource(cfgSvc)
 	if err != nil {
-		return identidad.Resultado{}, err
+		return nil, cfg, nil, err
 	}
 	cli := httpx.NewClient(cfg.Timeout)
 	cli.Transport = auth.Transport(ts, cli.Transport)
-	return identidad.Cargar(ctx, kcadmin.Nuevo(cfg.AdminURL, cli), p, identidad.Opciones{ClavePrueba: cfg.ClavePrueba})
+	return kcadmin.Nuevo(cfg.AdminURL, cli), cfg, ts, nil
 }

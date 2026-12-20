@@ -2,7 +2,7 @@
 # Init de mysql-prueba (lo ejecuta el entrypoint de la imagen la primera vez; el datadir es tmpfs: cada `up` empieza de
 # cero). Carga el snapshot de legado-ref (volumen sv-legado-snapshot, de solo lectura) y crea el usuario de solo lectura
 # de la carga con SELECT POR COLUMNA: si una consulta lee una columna de credenciales, MySQL la rechaza
-# (02-identidad T7; columnas = internal/legado.Columnas).
+# (02-identidad T7, 03-organizacion T10; columnas = internal/legado.Columnas, lo comprueba la integración).
 set -euo pipefail
 if [ ! -s /snapshot/snapshot.sql ]; then
   echo "mysql-prueba: falta el snapshot. Ejecute: task -d ../caracterizacion legado:snapshot" >&2
@@ -12,8 +12,15 @@ cliente=(mysql --protocol=socket -uroot -p"${MYSQL_ROOT_PASSWORD}" --default-cha
 "${cliente[@]}" sisventas2019 < /snapshot/snapshot.sql
 "${cliente[@]}" <<SQL
 CREATE USER 'sv_mig_lectura'@'%' IDENTIFIED BY '${SV_MIG_MYSQL_LECTURA_PASSWORD}';
-GRANT SELECT (id, name, email, tipo_user_id, empresa_id, activo, borrado) ON sisventas2019.users TO 'sv_mig_lectura'@'%';
-GRANT SELECT (id, user_id, nombres, apellido_paterno, apellido_materno, borrado) ON sisventas2019.datos_users TO 'sv_mig_lectura'@'%';
-GRANT SELECT (id, ruc, razonsocial, nombre_comercial, activo, borrado) ON sisventas2019.empresas TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, name, email, tipo_user_id, empresa_id, activo, borrado, almacen_id) ON sisventas2019.users TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, user_id, nombres, apellido_paterno, apellido_materno, borrado, empresa_id, telefono, tipo_documento_id, documento, activo) ON sisventas2019.datos_users TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, ruc, razonsocial, nombre_comercial, activo, borrado, direccion, telefono, email, activo_cpe, ubigeo, distrito_id, created_at) ON sisventas2019.empresas TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, nombre, direccion, empresa_id, activo, borrado, distrito_id, codigo) ON sisventas2019.almacens TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, valor, empresa_id, borrado) ON sisventas2019.configs TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, \`key\`, borrado) ON sisventas2019.tipo_documentos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, nombre) ON sisventas2019.departamentos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, nombre, departamento_id) ON sisventas2019.provincias TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, nombre, provincia_id) ON sisventas2019.distritos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (empresa_id, fecha, estado, borrado) ON sisventas2019.ventas TO 'sv_mig_lectura'@'%';
 SQL
 echo "mysql-prueba: snapshot cargado y usuario sv_mig_lectura creado"

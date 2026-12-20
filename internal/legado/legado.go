@@ -30,11 +30,20 @@ ORDER BY e.id`
 
 // Columnas que la carga lee, por tabla. La integración crea un usuario MySQL
 // con SELECT solo sobre ellas (GRANT por columna): si una consulta lee otra,
-// MySQL la rechaza.
+// MySQL la rechaza. Las de identidad (02 T7) y las de organizacion (03 T10).
 var Columnas = map[string][]string{
-	"users":       {"id", "name", "email", "tipo_user_id", "empresa_id", "activo", "borrado"},
-	"datos_users": {"id", "user_id", "nombres", "apellido_paterno", "apellido_materno", "borrado"},
-	"empresas":    {"id", "ruc", "razonsocial", "nombre_comercial", "activo", "borrado"},
+	"users": {"id", "name", "email", "tipo_user_id", "empresa_id", "activo", "borrado", "almacen_id"},
+	"datos_users": {"id", "user_id", "nombres", "apellido_paterno", "apellido_materno", "borrado",
+		"empresa_id", "telefono", "tipo_documento_id", "documento", "activo"},
+	"empresas": {"id", "ruc", "razonsocial", "nombre_comercial", "activo", "borrado",
+		"direccion", "telefono", "email", "activo_cpe", "ubigeo", "distrito_id", "created_at"},
+	"almacens":        {"id", "nombre", "direccion", "empresa_id", "activo", "borrado", "distrito_id", "codigo"},
+	"configs":         {"id", "valor", "empresa_id", "borrado"},
+	"tipo_documentos": {"id", "key", "borrado"},
+	"departamentos":   {"id", "nombre"},
+	"provincias":      {"id", "nombre", "departamento_id"},
+	"distritos":       {"id", "nombre", "provincia_id"},
+	"ventas":          {"empresa_id", "fecha", "estado", "borrado"},
 }
 
 // ColumnasProhibidas: credenciales del legado (RETIRAR, design §7).

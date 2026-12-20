@@ -21,4 +21,16 @@ func TestRun_Argumentos(t *testing.T) {
 	if err := run([]string{"identidad", "--dry-run"}, &b); err == nil || !strings.Contains(err.Error(), "SV_MIG_MYSQL_DSN") {
 		t.Errorf("sin DSN: %v", err)
 	}
+	if err := run([]string{"organizacion", "--no-existe"}, &b); err == nil {
+		t.Error("organizacion: flag desconocido debe fallar")
+	}
+	t.Setenv("SV_MIG_PG_DSN", "")
+	if err := run([]string{"organizacion", "--dry-run"}, &b); err == nil || !strings.Contains(err.Error(), "SV_MIG_PG_DSN") {
+		t.Errorf("organizacion sin DSN de PostgreSQL: %v", err)
+	}
+	t.Setenv("SV_MIG_PG_DSN", "postgres://x@127.0.0.1:1/x")
+	t.Setenv("SV_MIG_MYSQL_DSN", "no es un dsn")
+	if err := run([]string{"organizacion", "--dry-run"}, &b); err == nil || !strings.Contains(err.Error(), "SV_MIG_MYSQL_DSN") {
+		t.Errorf("organizacion con DSN MySQL inválido: %v", err)
+	}
 }

@@ -7,22 +7,38 @@ import (
 	"testing"
 )
 
-// Las consultas fijas no leen credenciales (02-identidad T7, design §6.4):
-// toda columna va calificada con su alias y está en Columnas; sin "*".
+var (
+	reAlias = regexp.MustCompile(`\b(?:from|join)\s+([a-z_]+)\s+([a-z0-9]+)\b`)
+	reRef   = regexp.MustCompile("\\b([a-z0-9]+)\\.`?([a-z_]+)`?")
+)
+
+// Las consultas fijas no leen credenciales (02-identidad T7, design §6.4;
+// 03-organizacion T10): son un solo SELECT, sin "*", toda columna va
+// calificada con el alias de su tabla y está en Columnas.
 func TestConsultas_SinCredenciales(t *testing.T) {
-	alias := map[string]string{"u": "users", "d": "datos_users", "d2": "datos_users", "e": "empresas"}
-	ref := regexp.MustCompile(`\b([a-z0-9]+)\.([a-z_]+)\b`)
-	for nombre, q := range map[string]string{"usuarios": ConsultaUsuarios, "empresas": ConsultaEmpresas} {
+	for nombre, q := range ConsultasOrganizacion {
 		bajo := strings.ToLower(q)
-		if strings.Contains(bajo, "*") {
-			t.Errorf("%s: usa *", nombre)
+		if !strings.HasPrefix(strings.TrimSpace(bajo), "select ") {
+			t.Errorf("%s: no empieza con SELECT", nombre)
+		}
+		for _, p := range []string{"*", ";", "insert", "update", "delete", "replace", "into", " for update", "lock"} {
+			if strings.Contains(bajo, p) {
+				t.Errorf("%s: contiene %q", nombre, p)
+			}
 		}
 		for _, p := range ColumnasProhibidas {
 			if regexp.MustCompile(`\b` + p + `\b`).MatchString(bajo) {
 				t.Errorf("%s: menciona la columna prohibida %s", nombre, p)
 			}
 		}
-		refs := ref.FindAllStringSubmatch(bajo, -1)
+		alias := map[string]string{}
+		for _, m := range reAlias.FindAllStringSubmatch(bajo, -1) {
+			if _, ok := Columnas[m[1]]; !ok {
+				t.Errorf("%s: tabla sin columnas permitidas: %s", nombre, m[1])
+			}
+			alias[m[2]] = m[1]
+		}
+		refs := reRef.FindAllStringSubmatch(bajo, -1)
 		if len(refs) == 0 {
 			t.Fatalf("%s: sin columnas calificadas", nombre)
 		}
@@ -35,6 +51,22 @@ func TestConsultas_SinCredenciales(t *testing.T) {
 			if !slices.Contains(Columnas[tabla], m[2]) {
 				t.Errorf("%s: %s.%s no está en Columnas", nombre, tabla, m[2])
 			}
+		}
+	}
+}
+
+// Todas las consultas del paquete están en ConsultasOrganizacion (la prueba
+// de arriba las revisa a todas).
+func TestConsultas_Registradas(t *testing.T) {
+	todas := []string{ConsultaUsuarios, ConsultaEmpresas, ConsultaEmpresasOrg, ConsultaAlmacenes, ConsultaConfigs,
+		ConsultaPerfiles, ConsultaUsuariosAlmacen, ConsultaTiposDocumento, ConsultaDistritos, ConsultaPrimeraVenta}
+	for _, q := range todas {
+		found := false
+		for _, r := range ConsultasOrganizacion {
+			found = found || r == q
+		}
+		if !found {
+			t.Errorf("consulta sin registrar: %.40s…", q)
 		}
 	}
 }

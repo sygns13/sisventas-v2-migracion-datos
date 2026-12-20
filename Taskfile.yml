@@ -14,6 +14,9 @@ vars:
     --env-file .env -f compose.migracion.yaml
   RAIZ: "{{.ROOT_DIR}}/.."
   GOCACHE_VOL: -v sv-gomodcache:/go/pkg/mod -v sv-gobuildcache:/root/.cache/go-build
+  # Plugins de task proto:gen (protoc-gen-go = versión de google.golang.org/protobuf en go.mod; igual que organizacion).
+  PROTOC_GEN_GO: v1.36.12
+  PROTOC_GEN_GO_GRPC: v1.6.2
 
 tasks:
   default:
@@ -74,8 +77,37 @@ tasks:
     cmds:
       - "{{.COMPOSE}} --profile cli run --rm --no-deps cli identidad --salida /salida {{.CLI_ARGS}}"
 
+  organizacion:
+    desc: >-
+      Módulo organizacion (03 T10): task organizacion -- --dry-run | task organizacion [-- --verificar]. Requiere
+      task identidad antes y organizacion levantado (task -d ../plataforma servicio:up SVC=organizacion)
+    deps: [mysql:up, imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli organizacion --salida /salida {{.CLI_ARGS}}"
+
+  organizacion:vaciar:
+    desc: >-
+      Borra de la BD organizacion del stack las empresas migradas (legacy_id; las de orgctl no). Sin -- --si solo lista;
+      -- --empresa ID para una sola. Úsela tras task test:integracion (cambia los tenant_id del IdP). No toca el IdP
+    deps: [imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli organizacion-vaciar {{.CLI_ARGS}}"
+
+  proto:gen:
+    desc: Regenera los stubs gRPC (internal/snapshots/pb) desde contratos/proto con buf y plugins locales (contenedor)
+    cmds:
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}:/src" {{.GOCACHE_VOL}} -v sv-gobin:/go/bin -e GOFLAGS=-buildvcs=false -w /src {{.SV_IMG_GO}}
+        sh -c "go install github.com/bufbuild/buf/cmd/buf@v{{.SV_BUF}} &&
+        go install google.golang.org/protobuf/cmd/protoc-gen-go@{{.PROTOC_GEN_GO}} &&
+        go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@{{.PROTOC_GEN_GO_GRPC}} &&
+        rm -rf internal/snapshots/pb/sv && buf generate &&
+        cp contratos/proto/MANIFIESTO.sha256 internal/snapshots/pb/PROTO.sha256"
+
   test:integracion:
-    desc: "Integración (02 T7): MySQL de prueba recién restaurado + Keycloak del compose (task -d ../plataforma up:identidad)"
+    desc: >-
+      Integración (02 T7 y 03 T10): MySQL de prueba recién restaurado, Keycloak del compose (task -d ../plataforma
+      up:identidad) y PostgreSQL de organizacion en Testcontainers
     deps: [env]
     vars:
       CAROOT:

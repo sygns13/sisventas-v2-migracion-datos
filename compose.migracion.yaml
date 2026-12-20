@@ -5,9 +5,13 @@
 #   lectura). Datadir en tmpfs: cada `up` arranca desde el snapshot (las preparaciones de las pruebas no quedan).
 #   Red sv-mig interna: no alcanza el MySQL del host (MySQL80:3306) aunque se configure mal.
 # - cli (perfil cli): la CLI; lee mysql-prueba con el usuario de solo lectura y escribe en el IdP por
-#   http://keycloak:8080 (red sv-internal de plataforma) con la cuenta svc-migracion.
+#   http://keycloak:8080 (red sv-internal de plataforma) con la cuenta svc-migracion. organizacion (03 T10): escribe en
+#   la BD organizacion del postgres de plataforma con el rol organizacion_app (RLS) y pide los snapshots por el gRPC
+#   interno organizacion:9090 (sv-internal).
 # - pruebas (perfil pruebas): `go test -tags integracion` con la misma configuración, el DSN root de la copia (para la
-#   preparación SQL) y el login por la URL pública (https://auth.<dominio> → host-gateway, CA de mkcert).
+#   preparación SQL) y el login por la URL pública (https://auth.<dominio> → host-gateway, CA de mkcert). Para 03 T10
+#   levanta PostgreSQL en Testcontainers (socket de Docker; puertos publicados en el host → host.docker.internal) con
+#   las migraciones de ../organizacion: nunca toca la BD del stack.
 # Proyecto: siempre con -p sv-migracion (el Taskfile lo pone): ../plataforma/.env define COMPOSE_PROJECT_NAME.
 name: sv-migracion
 
@@ -22,6 +26,7 @@ x-entorno-carga: &entorno-carga
   SV_IDP_TOKEN_URL: http://keycloak:8080/realms/sisventas/protocol/openid-connect/token
   SV_IDP_CLIENT_ID: svc-migracion
   SV_IDP_CLIENT_SECRET: ${SV_IDP_CLIENT_MIGRACION_SECRET:?falta ../plataforma/.env (task -d ../plataforma env)}
+  SV_MIG_ORG_GRPC: organizacion:9090
 
 services:
   mysql-prueba:
@@ -66,6 +71,11 @@ services:
       mysql-prueba: { condition: service_healthy }
     environment:
       <<: *entorno-carga
+      # 03 T10: BD organizacion con el rol de la app (RLS; ADR-017 punto 3). Solo en el cli: la integración usa
+      # Testcontainers.
+      SV_MIG_PG_DSN: postgres://organizacion_app:${SV_PG_ORGANIZACION_APP_PASSWORD:?falta ../plataforma/.env}@postgres:5432/organizacion?sslmode=disable
+      # Solo organizacion-vaciar (task organizacion:vaciar): rol _owner, único con DELETE en auditoria_configuracion.
+      SV_MIG_PG_OWNER_DSN: postgres://organizacion_owner:${SV_PG_ORGANIZACION_OWNER_PASSWORD:?falta ../plataforma/.env}@postgres:5432/organizacion?sslmode=disable
     volumes:
       - ./salida:/salida
     networks: [sv-mig, sv-internal]
@@ -86,6 +96,12 @@ services:
       SV_IDP_ADMIN_PASSWORD: ${SV_IDP_ADMIN_PASSWORD:?falta ../plataforma/.env}
       SSL_CERT_FILE: /ca/rootCA.pem
       GOFLAGS: -buildvcs=false
+      # Testcontainers (03 T10): contenedores hermanos por el socket; se alcanzan por el puerto publicado en el host.
+      # Sin Ryuk (no sería alcanzable igual): la prueba elimina su contenedor al terminar.
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+      TESTCONTAINERS_RYUK_DISABLED: "true"
+      SV_IMG_POSTGRES: ${SV_IMG_POSTGRES:?falta ../plataforma/versions.env}
+      SV_MIG_ORG_MIGRACIONES: /w/organizacion/migrations
     command: ["go", "test", "-tags", "integracion", "-count=1", "-v", "./test/integracion/..."]
     volumes:
       - ..:/w
@@ -93,7 +109,9 @@ services:
       - sv-gobuildcache:/root/.cache/go-build
       # CA de mkcert: la pone task test:integracion (mkcert -CAROOT)
       - ${SV_MKCERT_CAROOT:-./sin-ca}/rootCA.pem:/ca/rootCA.pem:ro
+      - /var/run/docker.sock:/var/run/docker.sock
     extra_hosts:
+      - "host.docker.internal:host-gateway"
       - "auth.${SV_DOMINIO:-sisventas.localhost}:host-gateway"
       - "app.${SV_DOMINIO:-sisventas.localhost}:host-gateway"
     # sv-edge: salida al host (login por Traefik) y a internet (go mod download)
