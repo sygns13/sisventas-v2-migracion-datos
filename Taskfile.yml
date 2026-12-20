@@ -85,6 +85,14 @@ tasks:
     cmds:
       - "{{.COMPOSE}} --profile cli run --rm --no-deps cli organizacion --salida /salida {{.CLI_ARGS}}"
 
+  organizacion:vaciar:
+    desc: >-
+      Borra de la BD organizacion del stack las empresas migradas (legacy_id; las de orgctl no). Sin -- --si solo lista;
+      -- --empresa ID para una sola. Úsela tras task test:integracion (cambia los tenant_id del IdP). No toca el IdP
+    deps: [imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli organizacion-vaciar {{.CLI_ARGS}}"
+
   proto:gen:
     desc: Regenera los stubs gRPC (internal/snapshots/pb) desde contratos/proto con buf y plugins locales (contenedor)
     cmds:

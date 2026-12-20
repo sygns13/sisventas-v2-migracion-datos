@@ -2,8 +2,11 @@ package organizacion
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestInformes(t *testing.T) {
@@ -34,5 +37,16 @@ func TestInformes(t *testing.T) {
 	}
 	if (Cambios{TasasCreadas: 1, AsignacionesQuitadas: 2}).Total() != 3 {
 		t.Error("Total")
+	}
+}
+
+func TestPistaOtroTenant(t *testing.T) {
+	dup := &pgconn.PgError{Code: "23505", ConstraintName: "empresas_ruc_key"}
+	if err := pistaOtroTenant(dup); !errors.Is(err, dup) || !strings.Contains(err.Error(), "organizacion:vaciar") {
+		t.Errorf("con pista: %v", err)
+	}
+	otro := &pgconn.PgError{Code: "23505", ConstraintName: "establecimientos_x"}
+	if err := pistaOtroTenant(otro); !errors.Is(err, otro) || strings.Contains(err.Error(), "vaciar") {
+		t.Errorf("sin pista: %v", err)
 	}
 }

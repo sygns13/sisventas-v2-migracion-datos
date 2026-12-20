@@ -81,6 +81,7 @@ func main() {
 func uso(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "uso: migracion-datos identidad [--dry-run] [--salida DIR] [--timeout 5m]")
 	_, _ = fmt.Fprintln(w, "     migracion-datos organizacion [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos organizacion-vaciar [--si] [--empresa ID] [--timeout 1m]")
 }
 
 func run(args []string, out io.Writer) error {
@@ -93,6 +94,8 @@ func run(args []string, out io.Writer) error {
 		return runIdentidad(args[1:], out)
 	case "organizacion":
 		return runOrganizacion(args[1:], out)
+	case "organizacion-vaciar":
+		return runVaciar(args[1:], out)
 	}
 	uso(os.Stderr)
 	return errors.New("módulo desconocido")

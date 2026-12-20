@@ -32,6 +32,9 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
   `task -d ../plataforma servicio:up SVC=organizacion`); repetible ("Sin cambios"). `--verificar` termina con el informe
   de §8 (VERDE/ROJO; rojo → sale con 1); con `--dry-run` verifica sin cargar. Salida: `organizacion-plan.json`,
   `-resultado.json`, `-mapa.json` (empresas, establecimientos y usuarios por tenant), `-verificacion.json`.
+- `task organizacion:vaciar [-- --si] [-- --empresa ID]` — borra de la BD `organizacion` del stack las empresas migradas
+  (`legacy_id` no nulo; las de `orgctl` no), con el rol `_owner` (`SV_MIG_PG_OWNER_DSN`), una transacción por tenant.
+  Sin `--si` solo lista. No toca el IdP.
 - `task proto:gen` — stubs gRPC (`internal/snapshots/pb`) desde la copia `contratos/proto` (igual a `../contratos`, con
   manifiesto; la prueba de `pb` lo compara).
 - `task test` (unitarias; una sola: `task test -- -run TestPlanificar_Reglas ./internal/identidad`), `task test:race`
@@ -42,13 +45,13 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
   PostgreSQL de Organización en **Testcontainers** (socket de Docker montado en `pruebas`, `TESTCONTAINERS_HOST_OVERRIDE=
   host.docker.internal`, sin Ryuk; migraciones de `../organizacion/migrations`), datos sintéticos ids 9101+ y la
   organización 9101 del IdP (los borra al final). **Gotcha:** como cambian los `tenant_id`, después `task organizacion`
-  contra el stack choca con la empresa cargada antes (`ruc`/`legacy_id` únicos): vaciar antes esa empresa de la BD
-  `organizacion` del stack.
+  contra el stack choca con la empresa cargada antes (`ruc`/`legacy_id` únicos; el fallo lo indica):
+  `task organizacion:vaciar -- --si` y repetir.
 
 ## Arquitectura
 
-- `cmd/migracion-datos`: `identidad [--dry-run] [--salida DIR] [--timeout 5m]` y `organizacion [--dry-run] [--verificar]
-  [--salida DIR] [--timeout 5m]`. Config por entorno: `SV_MIG_MYSQL_DSN` (se le fuerza `parseTime`),
+- `cmd/migracion-datos`: `identidad [--dry-run] [--salida DIR] [--timeout 5m]`, `organizacion [--dry-run] [--verificar]
+  [--salida DIR] [--timeout 5m]` y `organizacion-vaciar [--si] [--empresa ID]`. Config por entorno: `SV_MIG_MYSQL_DSN` (se le fuerza `parseTime`),
   `SV_MIG_IDP_ADMIN_URL`, `SV_MIG_CLAVE_PRUEBA`, `SV_IDP_TOKEN_URL|CLIENT_ID|CLIENT_SECRET` (svc-migracion,
   `libs-go/auth.TokenSource` + `auth.Transport`); organizacion: `SV_MIG_PG_DSN` (rol `organizacion_app`),
   `SV_MIG_ORG_GRPC` (`organizacion:9090`). Log JSON (`obs.NewJSONLogger`) a stderr; informe a stdout.

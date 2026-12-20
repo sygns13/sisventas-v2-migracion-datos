@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sygns13/sisventas-v2-libs-go/datos"
@@ -169,7 +170,7 @@ func (d *Destino) CargarEmpresa(ctx context.Context, t Tenant, e EmpresaPlan, su
 		out = CargaEmpresa{Establecimientos: map[int64]uuid.UUID{}}
 		c := carga{d: d, tx: tx, t: t, out: &out}
 		if err := c.empresa(ctx, e); err != nil {
-			return fmt.Errorf("empresa: %w", err)
+			return fmt.Errorf("empresa: %w", pistaOtroTenant(err))
 		}
 		if err := c.establecimientos(ctx, e); err != nil {
 			return fmt.Errorf("establecimientos: %w", err)
@@ -745,4 +746,14 @@ func nulo(s string) any {
 // claves ordenadas (informes deterministas).
 func claves[V any](m map[int64]V) []int64 {
 	return slices.SortedFunc(maps.Keys(m), func(a, b int64) int { return cmp.Compare(a, b) })
+}
+
+// pistaOtroTenant: RUC o legacy_id ya cargados con otro tenant_id (la organización del IdP se recreó, p. ej. por
+// task test:integracion) → indica cómo vaciar la BD.
+func pistaOtroTenant(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" && strings.HasPrefix(pe.ConstraintName, "empresas_") {
+		return fmt.Errorf("%w; la empresa ya está cargada con otro tenant_id: ejecute `task organizacion:vaciar -- --si` y repita", err)
+	}
+	return err
 }

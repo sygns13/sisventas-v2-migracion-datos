@@ -304,4 +304,48 @@ WHERE tenant_id = $1 AND legacy_id = 2`, tenant1); err != nil {
 			t.Errorf("verificación tras la reejecución: %v %+v", err, v)
 		}
 	})
+
+	// (9) organizacion-vaciar (rol _owner): sin --si no borra; con --si solo las empresas con legacy_id (la empresa 1 se
+	// hace pasar por una de orgctl quitándole el legacy_id); la siguiente carga la vuelve a crear.
+	t.Run("vaciar empresas migradas", func(t *testing.T) {
+		owner := testkit.Pool(t, bd.Owner)
+		if es, err := organizacion.Vaciar(ctx, owner, 0, false); err != nil || len(es) != 2 {
+			t.Fatalf("listar: %v %+v", err, es)
+		}
+		if _, err := plat.Exec(ctx, `UPDATE empresas SET legacy_id = NULL WHERE id = $1`, tenant1); err != nil {
+			t.Fatal(err)
+		}
+		es, err := organizacion.Vaciar(ctx, owner, 0, true)
+		if err != nil || len(es) != 1 || es[0].LegacyID != 9101 || es[0].Filas == 0 {
+			t.Fatalf("vaciar: %v %+v", err, es)
+		}
+		if err := pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", tenantS.String()); err != nil {
+				return err
+			}
+			for _, tb := range organizacion.TablasTenant {
+				var n int
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+tb+" WHERE tenant_id = $1", tenantS).Scan(&n); err != nil || n != 0 {
+					t.Errorf("%s: %d filas de la sintética (%v)", tb, n, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := plat.QueryRow(ctx, `SELECT count(*) FROM establecimientos WHERE tenant_id = $1`, tenant1).Scan(&n); err != nil || n != 14 {
+			t.Errorf("empresa sin legacy_id tocada: %d establecimientos (%v)", n, err)
+		}
+		if _, err := plat.Exec(ctx, `UPDATE empresas SET legacy_id = 1 WHERE id = $1`, tenant1); err != nil {
+			t.Fatal(err)
+		}
+		r4, err := organizacion.Cargar(ctx, idp, destino, snaps, plan, organizacion.Opciones{})
+		if err != nil || len(r4.Fallos) != 0 || r4.BD.EmpresasCreadas != 1 || r4.BD.EstablecimientosCreados != 1 {
+			t.Fatalf("recarga: %v %+v", err, r4)
+		}
+		if v, err := organizacion.Verificar(ctx, idp, destino, plan); err != nil || !v.OK {
+			t.Errorf("verificación tras la recarga: %v %+v", err, v)
+		}
+	})
 }
