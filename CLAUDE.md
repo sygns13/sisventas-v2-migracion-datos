@@ -12,6 +12,7 @@ Solo local (R18): en producción no se migra nada.
 | Módulo | Tarea | Spec |
 |---|---|---|
 | `identidad` | `02-identidad` T7 | H-IDN-08, design §6.4 y §7; decisiones R146–R153 (`preguntas.md`) |
+| `organizacion` | `03-organizacion` T10 | design §8; R171–R174, R183, R241–R249 (`preguntas.md` §0.33) |
 
 ## Comandos
 
@@ -26,20 +27,35 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
 - `task identidad -- --dry-run` — informe sin escribir (no se conecta al IdP). `task identidad` — carga real; repetible
   (la 2.ª corrida informa "Sin cambios"). Salida en `salida/` (ignorada por git): `identidad-plan.json`,
   `identidad-resultado.json`, `identidad-mapa.json` (`legacy_user_id → sub`, `legacy_empresa_id → tenant_id`).
+- `task organizacion -- --dry-run` — informe (lee el catálogo de la BD `organizacion`, no escribe). `task organizacion
+  [-- --verificar]` — carga real (requiere `task identidad` antes y `organizacion` levantado:
+  `task -d ../plataforma servicio:up SVC=organizacion`); repetible ("Sin cambios"). `--verificar` termina con el informe
+  de §8 (VERDE/ROJO; rojo → sale con 1); con `--dry-run` verifica sin cargar. Salida: `organizacion-plan.json`,
+  `-resultado.json`, `-mapa.json` (empresas, establecimientos y usuarios por tenant), `-verificacion.json`.
+- `task proto:gen` — stubs gRPC (`internal/snapshots/pb`) desde la copia `contratos/proto` (igual a `../contratos`, con
+  manifiesto; la prueba de `pb` lo compara).
 - `task test` (unitarias; una sola: `task test -- -run TestPlanificar_Reglas ./internal/identidad`), `task test:race`
   (contenedor, con cobertura), `task lint` (golangci-lint en contenedor, incluye `-tags integracion`), `task secretos`.
 - `task test:integracion` — reinicia `mysql-prueba`, corre `test/integracion` en el contenedor `pruebas`. **Borra del IdP
   todos los usuarios y organizaciones con `legacy_user_id`/`legacy_empresa_id`** y los vuelve a cargar (los `tenant_id`
-  cambian); al final deja los usuarios reales del snapshot y borra lo sintético.
+  cambian); al final deja los usuarios reales del snapshot y borra lo sintético. `TestOrganizacion` (corre después):
+  PostgreSQL de Organización en **Testcontainers** (socket de Docker montado en `pruebas`, `TESTCONTAINERS_HOST_OVERRIDE=
+  host.docker.internal`, sin Ryuk; migraciones de `../organizacion/migrations`), datos sintéticos ids 9101+ y la
+  organización 9101 del IdP (los borra al final). **Gotcha:** como cambian los `tenant_id`, después `task organizacion`
+  contra el stack choca con la empresa cargada antes (`ruc`/`legacy_id` únicos): vaciar antes esa empresa de la BD
+  `organizacion` del stack.
 
 ## Arquitectura
 
-- `cmd/migracion-datos`: `identidad [--dry-run] [--salida DIR] [--timeout 5m]`. Config por entorno: `SV_MIG_MYSQL_DSN`,
+- `cmd/migracion-datos`: `identidad [--dry-run] [--salida DIR] [--timeout 5m]` y `organizacion [--dry-run] [--verificar]
+  [--salida DIR] [--timeout 5m]`. Config por entorno: `SV_MIG_MYSQL_DSN` (se le fuerza `parseTime`),
   `SV_MIG_IDP_ADMIN_URL`, `SV_MIG_CLAVE_PRUEBA`, `SV_IDP_TOKEN_URL|CLIENT_ID|CLIENT_SECRET` (svc-migracion,
-  `libs-go/auth.TokenSource` + `auth.Transport`). Log JSON (`obs.NewJSONLogger`) a stderr; informe a stdout.
-- `internal/legado`: dos consultas **fijas** (`ConsultaUsuarios`, `ConsultaEmpresas`) y `Columnas` (las únicas que se
-  leen). Nunca `password`, `remember_token` ni `verification_token` (prueba sobre el texto + usuario MySQL
-  `sv_mig_lectura` con `GRANT SELECT` por columna en la integración: leer otra da el error 1143).
+  `libs-go/auth.TokenSource` + `auth.Transport`); organizacion: `SV_MIG_PG_DSN` (rol `organizacion_app`),
+  `SV_MIG_ORG_GRPC` (`organizacion:9090`). Log JSON (`obs.NewJSONLogger`) a stderr; informe a stdout.
+- `internal/legado`: consultas **fijas** (`ConsultasOrganizacion` las lista todas, también las de identidad) y
+  `Columnas` (las únicas que se leen; `mysql/init/10-restaurar.sh` da `GRANT SELECT` exactamente sobre ellas). La
+  prueba exige un solo `SELECT`, sin `*`, columnas calificadas con el alias de su tabla y listadas. Nunca `password`,
+  `remember_token` ni `verification_token` (prueba sobre el texto + usuario MySQL `sv_mig_lectura` con `GRANT SELECT` por columna en la integración: leer otra da el error 1143).
 - `internal/identidad`: `Planificar` (puro) → `Plan` (a cargar, excluidos con motivo, duplicados, organizaciones);
   `Cargar` (idempotente, interfaz `IdP`): organización por `legacy_empresa_id` (alias = `tenant_id` UUIDv7 nuevo, R149;
   atributos `ruc`, `mfa_obligatorio_admins=false`), grupos `rol-<rol>` con su rol de `sisventas-api`, usuario por
@@ -52,17 +68,27 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
 - Reglas de mapeo (R146): tipos 1–3 → `platform-admin`; 5–10 → roles de empresa (§6.4); 5–6 sin empresa →
   `platform-admin`; 7–10 sin empresa, 4, 11 y otros → excluidos; `borrado = 1` → excluido; mismo email → un usuario con
   roles por empresa (si mezcla plataforma y empresa → todos excluidos).
+- `internal/organizacion`: `Planificar(datos, catálogo, hoy)` (puro; catálogo INEI y SUNAT 06 leídos de la BD destino)
+  → `Plan` (empresas con establecimientos, tasa IGV, módulos, preferencias y usuarios; `Excluidos` con motivo, `Avisos`,
+  `Conteos`). Usuarios = membresías del plan de identidad (reutiliza `identidad.Planificar`). `Destino` (pgx): una
+  transacción por tenant con `app.tenant_id` (RLS), upsert por `legacy_id`, auditoría `svc-migracion`; no toca el
+  `codigo_sunat` de un establecimiento ya cargado ni las tasas existentes (R243). `Cargar`: organización
+  (`identidad.AsegurarOrganizacion`), 6 grupos `rol-*` (`identidad.AsegurarGruposRol`), `sub` por `legacy_user_id`
+  (falta → fallo), BD, y al final `Snapshots.Solicitar` (gRPC). `Verificar`: solo lecturas (BD con RLS + IdP).
+- `internal/snapshots`: cliente gRPC `SolicitarSnapshots` (texto plano en `sv-internal`, token por llamada con
+  `auth.CredencialesRPC`); stubs generados en `pb/`.
 - `internal/kcadmin`: cliente mínimo de la Admin API (ctx en cada llamada). svc-migracion no lee los roles del realm:
   `platform-admin` sale de `/role-mappings/realm/available` (FGAP solo le deja asignar ese). Grupos sin `id` al crear.
 - `compose.migracion.yaml` (siempre `-p sv-migracion`: `../plataforma/.env` define `COMPOSE_PROJECT_NAME`): `mysql-prueba`
   (red `sv-mig` interna; `mysql/init/10-restaurar.sh` carga el snapshot y crea `sv_mig_lectura`), `cli` (imagen
-  distroless; `sv-mig` + `sv-internal` → `http://keycloak:8080`) y `pruebas` (Go test; además `sv-edge` y
+  distroless; `sv-mig` + `sv-internal` → `http://keycloak:8080`, `postgres:5432/organizacion`, `organizacion:9090`) y `pruebas` (Go test; además `sv-edge` y
   `auth.<dominio>` → host-gateway con la CA de mkcert para el login real).
 - Permisos de svc-migracion en `../identidad` (R147): FGAP v2 compartido con svc-organizacion (`pol-svc-admin-api`) +
   `map-role` sobre `platform-admin` y `view` sobre `sisventas-api` (`pol-svc-migracion`); `view-users` y
   `view-organizations` (sin ellos los listados filtrados por FGAP salen vacíos). Cliente habilitado solo si
   `SV_IDP_MIGRACION_HABILITADO=true`.
-- Pendiente: el mapa va a la BD de `03-organizacion` cuando exista (hoy, `salida/identidad-mapa.json`).
+- Mapa `legacy → v2`: en la BD de Organización (`empresas|establecimientos|usuarios_empresa.legacy_id`) y en
+  `salida/organizacion-mapa.json`; los módulos siguientes (`04`…) lo leen de ahí.
 
 ## Reglas de oro
 

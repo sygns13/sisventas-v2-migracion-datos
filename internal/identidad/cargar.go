@@ -163,22 +163,46 @@ func Cargar(ctx context.Context, idp IdP, p Plan, op Opciones) (Resultado, error
 }
 
 func cargarEmpresa(ctx context.Context, idp IdP, e EmpresaPlan, op Opciones, res *Resultado) (string, error) {
+	if op.NuevoTenantID == nil {
+		op.NuevoTenantID = uuid.NewV7
+	}
+	m, err := AsegurarOrganizacion(ctx, idp, e, op.NuevoTenantID, res)
+	if err != nil {
+		return "", err
+	}
+	res.Mapa.Empresas = append(res.Mapa.Empresas, m)
+	return m.OrganizacionID, nil
+}
+
+// OrganizacionIdP: lo que AsegurarOrganizacion necesita del IdP (también lo
+// usa el módulo organizacion, 03 T10, que comparte la carga, design §8).
+type OrganizacionIdP interface {
+	BuscarOrganizacionPorAtributo(ctx context.Context, clave, valor string) (*kcadmin.Organizacion, error)
+	CrearOrganizacion(ctx context.Context, o kcadmin.Organizacion) (string, error)
+	ActualizarOrganizacion(ctx context.Context, o kcadmin.Organizacion) error
+}
+
+// AsegurarOrganizacion: la organización de la empresa legado (por
+// legacy_empresa_id, R149), creada con alias = tenant_id nuevo (UUIDv7) si
+// falta, o actualizada si difiere (nombre, enabled, atributos). Cuenta lo
+// que escribe en res (organizaciones creadas/actualizadas).
+func AsegurarOrganizacion(ctx context.Context, idp OrganizacionIdP, e EmpresaPlan, nuevoTenant func() (uuid.UUID, error), res *Resultado) (MapaEmpresa, error) {
 	legacy := strconv.FormatInt(e.LegacyID, 10)
 	o, err := idp.BuscarOrganizacionPorAtributo(ctx, AttrLegacyEmpresa, legacy)
 	if err != nil {
-		return "", err
+		return MapaEmpresa{}, err
 	}
 	deseados := map[string][]string{AttrLegacyEmpresa: {legacy}, AttrRUC: {e.RUC}, AttrMFAEmpresa: {"false"}}
 	var tenant string
 	if o == nil {
-		t, err := op.NuevoTenantID()
+		t, err := nuevoTenant()
 		if err != nil {
-			return "", err
+			return MapaEmpresa{}, err
 		}
 		tenant = t.String()
 		id, err := idp.CrearOrganizacion(ctx, kcadmin.Organizacion{Alias: tenant, Name: e.Nombre, Enabled: true, Attributes: deseados})
 		if err != nil {
-			return "", fmt.Errorf("crear organización %q: %w", e.Nombre, err)
+			return MapaEmpresa{}, fmt.Errorf("crear organización %q: %w", e.Nombre, err)
 		}
 		res.OrganizacionesCreadas++
 		o = &kcadmin.Organizacion{ID: id, Alias: tenant}
@@ -197,13 +221,12 @@ func cargarEmpresa(ctx context.Context, idp IdP, e EmpresaPlan, op Opciones, res
 		if cambia {
 			o.Name, o.Enabled, o.Attributes = e.Nombre, true, attrs
 			if err := idp.ActualizarOrganizacion(ctx, *o); err != nil {
-				return "", fmt.Errorf("actualizar organización %q: %w", e.Nombre, err)
+				return MapaEmpresa{}, fmt.Errorf("actualizar organización %q: %w", e.Nombre, err)
 			}
 			res.OrganizacionesActualizadas++
 		}
 	}
-	res.Mapa.Empresas = append(res.Mapa.Empresas, MapaEmpresa{LegacyEmpresaID: e.LegacyID, TenantID: tenant, OrganizacionID: o.ID})
-	return o.ID, nil
+	return MapaEmpresa{LegacyEmpresaID: e.LegacyID, TenantID: tenant, OrganizacionID: o.ID}, nil
 }
 
 func cargarUsuario(ctx context.Context, idp IdP, u UsuarioPlan, orgs map[int64]string, cred kcadmin.Credencial, res *Resultado) error {
@@ -363,9 +386,37 @@ func reconciliarMembresia(ctx context.Context, idp IdP, org, sub string, roles [
 	return nil
 }
 
+// GruposIdP: lo que AsegurarGruposRol necesita del IdP.
+type GruposIdP interface {
+	GruposOrganizacion(ctx context.Context, org string) ([]kcadmin.Grupo, error)
+	CrearGrupoOrganizacion(ctx context.Context, org, nombre string) (kcadmin.Grupo, error)
+	RolesAPIGrupo(ctx context.Context, org, grupo string) ([]string, error)
+	AsignarRolAPIGrupo(ctx context.Context, org, grupo, rol string) error
+}
+
+// AsegurarGruposRol: los grupos rol-<rol> de la organización, creados si
+// faltan y con su rol de sisventas-api (como el alta de orgctl, 03 T9: el
+// alta de usuarios de 03 T6 exige el grupo de cada rol).
+func AsegurarGruposRol(ctx context.Context, idp GruposIdP, org string, roles []string, res *Resultado) error {
+	grupos, err := idp.GruposOrganizacion(ctx, org)
+	if err != nil {
+		return err
+	}
+	porNombre := map[string]kcadmin.Grupo{}
+	for _, g := range grupos {
+		porNombre[g.Name] = g
+	}
+	for _, rol := range roles {
+		if _, err := grupoRol(ctx, idp, org, rol, porNombre, res); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // grupoRol: el grupo rol-<rol> de la organización, creado si falta y con su
 // rol de sisventas-api.
-func grupoRol(ctx context.Context, idp IdP, org, rol string, porNombre map[string]kcadmin.Grupo, res *Resultado) (kcadmin.Grupo, error) {
+func grupoRol(ctx context.Context, idp GruposIdP, org, rol string, porNombre map[string]kcadmin.Grupo, res *Resultado) (kcadmin.Grupo, error) {
 	nombre := PrefijoGrupoRol + rol
 	g, ok := porNombre[nombre]
 	if !ok {

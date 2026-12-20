@@ -1,0 +1,18 @@
+# Stubs Go del gRPC interno de Organización (03 design §3.2) desde la copia versionada contratos/proto (copia de
+# ../contratos/proto/sv/organizacion con manifiesto SHA-256; task proto:gen). Solo se usa SolicitarSnapshots (03 T10).
+# Plugins locales (versiones en Taskfile.yml): sin BSR ni internet en la generación. Salida versionada.
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb
+inputs:
+  - directory: contratos/proto
+plugins:
+  - local: protoc-gen-go
+    out: internal/snapshots/pb
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: internal/snapshots/pb
+    opt: paths=source_relative
