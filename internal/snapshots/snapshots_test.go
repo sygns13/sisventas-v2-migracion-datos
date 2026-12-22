@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	pbcat "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/catalogo/v1"
 	pb "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/organizacion/v1"
 )
 
@@ -61,6 +62,36 @@ func TestSolicitar(t *testing.T) {
 	}
 	if !slices.Equal(s.tenants, []string{"a", "b"}) || !slices.Equal(s.auth, []string{"Bearer tok"}) {
 		t.Fatalf("tenants=%v auth=%v", s.tenants, s.auth)
+	}
+}
+
+type servidorCatalogo struct {
+	pbcat.UnimplementedCatalogoServiceServer
+	tenants []string
+}
+
+func (s *servidorCatalogo) SolicitarSnapshots(_ context.Context, r *pbcat.SolicitarSnapshotsRequest) (*pbcat.SolicitarSnapshotsResponse, error) {
+	s.tenants = r.GetTenantIds()
+	return &pbcat.SolicitarSnapshotsResponse{EventosEncolados: 3}, nil
+}
+
+func TestSolicitar_Catalogo(t *testing.T) {
+	lis := bufconn.Listen(1 << 16)
+	gs, s := grpc.NewServer(), &servidorCatalogo{}
+	pbcat.RegisterCatalogoServiceServer(gs, s)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+	c, err := NuevoCatalogo("passthrough:///bufnet", tokenFijo("tok"), 5*time.Second,
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Cerrar() })
+	if n, err := c.Solicitar(t.Context(), []string{"a"}); err != nil || n != 3 || !slices.Equal(s.tenants, []string{"a"}) {
+		t.Fatalf("n=%d err=%v tenants=%v", n, err, s.tenants)
+	}
+	if _, err := NuevoCatalogo("", tokenFijo("x"), time.Second); err == nil {
+		t.Fatal("sin dirección debe fallar")
 	}
 }
 

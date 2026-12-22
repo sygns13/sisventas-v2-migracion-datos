@@ -12,11 +12,22 @@ var (
 	reRef   = regexp.MustCompile("\\b([a-z0-9]+)\\.`?([a-z_]+)`?")
 )
 
+// consultas: las de todos los módulos.
+func consultas() map[string]string {
+	out := map[string]string{}
+	for modulo, qs := range map[string]map[string]string{"organizacion": ConsultasOrganizacion, "catalogo": ConsultasCatalogo} {
+		for n, q := range qs {
+			out[modulo+"/"+n] = q
+		}
+	}
+	return out
+}
+
 // Las consultas fijas no leen credenciales (02-identidad T7, design §6.4;
 // 03-organizacion T10): son un solo SELECT, sin "*", toda columna va
 // calificada con el alias de su tabla y está en Columnas.
 func TestConsultas_SinCredenciales(t *testing.T) {
-	for nombre, q := range ConsultasOrganizacion {
+	for nombre, q := range consultas() {
 		bajo := strings.ToLower(q)
 		if !strings.HasPrefix(strings.TrimSpace(bajo), "select ") {
 			t.Errorf("%s: no empieza con SELECT", nombre)
@@ -55,14 +66,15 @@ func TestConsultas_SinCredenciales(t *testing.T) {
 	}
 }
 
-// Todas las consultas del paquete están en ConsultasOrganizacion (la prueba
-// de arriba las revisa a todas).
+// Todas las consultas del paquete están en ConsultasOrganizacion o
+// ConsultasCatalogo (la prueba de arriba las revisa a todas).
 func TestConsultas_Registradas(t *testing.T) {
 	todas := []string{ConsultaUsuarios, ConsultaEmpresas, ConsultaEmpresasOrg, ConsultaAlmacenes, ConsultaConfigs,
-		ConsultaPerfiles, ConsultaUsuariosAlmacen, ConsultaTiposDocumento, ConsultaDistritos, ConsultaPrimeraVenta}
+		ConsultaPerfiles, ConsultaUsuariosAlmacen, ConsultaTiposDocumento, ConsultaDistritos, ConsultaPrimeraVenta,
+		ConsultaCategorias, ConsultaMarcas, ConsultaPresentaciones, ConsultaUnidades, ConsultaProductos, ConsultaDetallesUnidad}
 	for _, q := range todas {
 		found := false
-		for _, r := range ConsultasOrganizacion {
+		for _, r := range consultas() {
 			found = found || r == q
 		}
 		if !found {

@@ -11,6 +11,8 @@ Spec: [`../../.specs/plan-migracion.md`](../../.specs/plan-migracion.md) y la se
 | Módulo | Tarea | Qué carga |
 |---|---|---|
 | `identidad` | `02-identidad` T7 | Usuarios de prueba y empresas → usuarios, organizaciones y grupos `rol-*` de Keycloak |
+| `organizacion` | `03-organizacion` T10 | Empresas, almacenes y usuarios → tenants, establecimientos y membresías |
+| `catalogo` | `04-catalogo` T8 | Categorías, marcas, presentaciones, unidades de medida (código SUNAT de `mapeos/unidades-sunat.csv`), productos y unidades de venta |
 
 ## Uso rápido
 
@@ -19,8 +21,11 @@ task env                        # .env desde .env.example (claves al azar; ver S
 task mysql:up                   # MySQL de prueba con el snapshot de legado-ref (nunca el MySQL del host)
 task identidad -- --dry-run     # informe sin escribir nada
 task identidad                  # carga en el IdP del compose; repetible
+task organizacion -- --verificar  # después de identidad; exige organizacion levantado
+task catalogo -- --verificar    # después de organizacion; exige catalogo levantado
 task test                       # unitarias
-task test:integracion           # MySQL de prueba + Keycloak del compose
+task test:integracion           # MySQL de prueba + Keycloak del compose (recarga los usuarios migrados del IdP)
+task test:integracion -- -run TestCatalogo   # solo catalogo; no toca el IdP
 ```
 
 Requisitos: `../plataforma` con la identidad levantada (`task -d ../plataforma up:identidad`) y el snapshot de

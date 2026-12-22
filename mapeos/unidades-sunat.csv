@@ -1,0 +1,12 @@
+legacy_id,nombre,abreviatura,factor,borrado,productos_vivos,accion,codigo_sunat,motivo,revisado
+1,Unidad,Und.,1,0,12,migrar,NIU,Unidad base de todos los productos vivos,si
+2,Paquete X3,PQT*3,3,1,1,excluir,,Borrada en el legado; el producto 8 pierde esta unidad de venta (detalles 7 9 y 10),si
+3,asdasd,dsad,12,1,0,excluir,,Borrada en el legado,si
+4,Caja X6,Cja X6,6,0,1,migrar,BX,Caja,si
+5,asdsadasdasd,adsad,76,1,0,excluir,,Borrada en el legado,si
+6,unidad2,aasdas,23,1,0,excluir,,Borrada en el legado,si
+7,Caja 25,Cja X 25,25,0,1,migrar,BX,Caja,si
+8,asdsad,3,3,0,2,migrar,PK,Nombre de prueba pero la usan los productos 8 y 18; se propone paquete por su factor 3,si
+9,test,,6,1,0,excluir,,Borrada en el legado,si
+11,test,Pqte X 4,4,0,0,excluir,,Nombre de prueba sin productos vivos que la usen,si
+12,test2,t,5,0,0,excluir,,Nombre de prueba sin productos vivos que la usen,si

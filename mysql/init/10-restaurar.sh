@@ -2,7 +2,7 @@
 # Init de mysql-prueba (lo ejecuta el entrypoint de la imagen la primera vez; el datadir es tmpfs: cada `up` empieza de
 # cero). Carga el snapshot de legado-ref (volumen sv-legado-snapshot, de solo lectura) y crea el usuario de solo lectura
 # de la carga con SELECT POR COLUMNA: si una consulta lee una columna de credenciales, MySQL la rechaza
-# (02-identidad T7, 03-organizacion T10; columnas = internal/legado.Columnas, lo comprueba la integración).
+# (02-identidad T7, 03-organizacion T10, 04-catalogo T8; columnas = internal/legado.Columnas, lo comprueba la integración).
 set -euo pipefail
 if [ ! -s /snapshot/snapshot.sql ]; then
   echo "mysql-prueba: falta el snapshot. Ejecute: task -d ../caracterizacion legado:snapshot" >&2
@@ -22,5 +22,11 @@ GRANT SELECT (id, nombre) ON sisventas2019.departamentos TO 'sv_mig_lectura'@'%'
 GRANT SELECT (id, nombre, departamento_id) ON sisventas2019.provincias TO 'sv_mig_lectura'@'%';
 GRANT SELECT (id, nombre, provincia_id) ON sisventas2019.distritos TO 'sv_mig_lectura'@'%';
 GRANT SELECT (empresa_id, fecha, estado, borrado) ON sisventas2019.ventas TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, tipo, empresa_id, activo, borrado) ON sisventas2019.tipo_productos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, nombre, empresa_id, activo, borrado) ON sisventas2019.marcas TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, presentacion, empresa_id, activo, borrado) ON sisventas2019.presentacions TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, nombre, cantidad, abreviatura, empresa_id, activo, borrado) ON sisventas2019.unidads TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, empresa_id, codigo_producto, nombre, composicion, tipo_producto_id, marca_id, presentacion_id, afecto_igv, afecto_isc, tipo_tasa_isc, tasa_isc, activo_lotes, stock_minimo, ubicacion, activo, borrado) ON sisventas2019.productos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, producto_id, unidad_id, almacen_id, codigo_unidad, activo, borrado) ON sisventas2019.detalle_unidad_productos TO 'sv_mig_lectura'@'%';
 SQL
 echo "mysql-prueba: snapshot cargado y usuario sv_mig_lectura creado"

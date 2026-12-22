@@ -1,6 +1,6 @@
-// Package snapshots pide a Organización un OrganizacionSnapshot por tenant
-// (gRPC interno SolicitarSnapshots, 03 design §3.2; ADR-015 §7) con la cuenta
-// de servicio svc-migracion (permiso organizacion:snapshots, R216). El
+// Package snapshots pide a un servicio v2 el *Snapshot de cada tenant (gRPC
+// interno SolicitarSnapshots, 03 y 04 design §3.2; ADR-015 §7) con la cuenta
+// de servicio svc-migracion (permiso <servicio>:snapshots, R216, R354). El
 // payload lo arma el servicio y sale por su outbox: la migración no duplica
 // el formato del evento.
 package snapshots
@@ -16,22 +16,51 @@ import (
 
 	"github.com/sygns13/sisventas-v2-libs-go/auth"
 
+	pbcat "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/catalogo/v1"
 	pb "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/organizacion/v1"
 )
 
-// Cliente gRPC de Organización.
+// Cliente gRPC de un servicio.
 type Cliente struct {
-	conn    *grpc.ClientConn
-	cli     pb.OrganizacionServiceClient
-	timeout time.Duration
+	conn      *grpc.ClientConn
+	solicitar func(ctx context.Context, tenants []string) (int32, error)
+	timeout   time.Duration
 }
 
-// Nuevo conecta (perezosamente) con addr, p. ej. organizacion:9090 en la red
-// interna. Texto plano: solo dentro de sv-internal, sin puertos publicados
-// (ADR-019 punto 4); el token va en cada llamada (auth.CredencialesRPC).
+// Nuevo: cliente de Organización (p. ej. organizacion:9090).
 func Nuevo(addr string, tokens auth.FuenteToken, timeout time.Duration, opts ...grpc.DialOption) (*Cliente, error) {
+	c, err := conectar(addr, "organizacion", tokens, timeout, opts)
+	if err != nil {
+		return nil, err
+	}
+	cli := pb.NewOrganizacionServiceClient(c.conn)
+	c.solicitar = func(ctx context.Context, tenants []string) (int32, error) {
+		r, err := cli.SolicitarSnapshots(ctx, &pb.SolicitarSnapshotsRequest{TenantIds: tenants})
+		return r.GetEventosEncolados(), err
+	}
+	return c, nil
+}
+
+// NuevoCatalogo: cliente de Catálogo (p. ej. catalogo:9090). Los eventos que
+// cuenta Solicitar son páginas de CatalogoSnapshot.
+func NuevoCatalogo(addr string, tokens auth.FuenteToken, timeout time.Duration, opts ...grpc.DialOption) (*Cliente, error) {
+	c, err := conectar(addr, "catalogo", tokens, timeout, opts)
+	if err != nil {
+		return nil, err
+	}
+	cli := pbcat.NewCatalogoServiceClient(c.conn)
+	c.solicitar = func(ctx context.Context, tenants []string) (int32, error) {
+		r, err := cli.SolicitarSnapshots(ctx, &pbcat.SolicitarSnapshotsRequest{TenantIds: tenants})
+		return r.GetEventosEncolados(), err
+	}
+	return c, nil
+}
+
+// conectar abre (perezosamente) la conexión en la red interna. Texto plano: solo dentro de sv-internal, sin puertos publicados
+// (ADR-019 punto 4); el token va en cada llamada (auth.CredencialesRPC).
+func conectar(addr, servicio string, tokens auth.FuenteToken, timeout time.Duration, opts []grpc.DialOption) (*Cliente, error) {
 	if addr == "" {
-		return nil, errors.New("snapshots: falta la dirección del gRPC de organizacion")
+		return nil, fmt.Errorf("snapshots: falta la dirección del gRPC de %s", servicio)
 	}
 	base := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -41,11 +70,11 @@ func Nuevo(addr string, tokens auth.FuenteToken, timeout time.Duration, opts ...
 	if err != nil {
 		return nil, fmt.Errorf("snapshots: %w", err)
 	}
-	return &Cliente{conn: conn, cli: pb.NewOrganizacionServiceClient(conn), timeout: timeout}, nil
+	return &Cliente{conn: conn, timeout: timeout}, nil
 }
 
-// Solicitar encola un snapshot por tenant y devuelve cuántos encoló el
-// servicio. Con deadline propio (timeout) dentro del de la corrida.
+// Solicitar encola el snapshot de cada tenant y devuelve cuántos eventos
+// encoló el servicio. Con deadline propio (timeout) dentro del de la corrida.
 func (c *Cliente) Solicitar(ctx context.Context, tenants []string) (int, error) {
 	if len(tenants) == 0 {
 		return 0, errors.New("snapshots: sin tenants (vacío pediría todos)")
@@ -55,11 +84,11 @@ func (c *Cliente) Solicitar(ctx context.Context, tenants []string) (int, error) 
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()
 	}
-	r, err := c.cli.SolicitarSnapshots(ctx, &pb.SolicitarSnapshotsRequest{TenantIds: tenants})
+	n, err := c.solicitar(ctx, tenants)
 	if err != nil {
 		return 0, fmt.Errorf("SolicitarSnapshots: %w", err)
 	}
-	return int(r.GetEventosEncolados()), nil
+	return int(n), nil
 }
 
 // Cerrar libera la conexión.

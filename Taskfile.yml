@@ -93,6 +93,22 @@ tasks:
     cmds:
       - "{{.COMPOSE}} --profile cli run --rm --no-deps cli organizacion-vaciar {{.CLI_ARGS}}"
 
+  catalogo:
+    desc: >-
+      Módulo catalogo (04 T8): task catalogo -- --dry-run | task catalogo [-- --verificar]. Exige mapeos/unidades-sunat.csv
+      revisado. Requiere task identidad y task organizacion antes y catalogo levantado (task -d ../plataforma servicio:up SVC=catalogo)
+    deps: [mysql:up, imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli catalogo --salida /salida --mapeo /mapeos/unidades-sunat.csv {{.CLI_ARGS}}"
+
+  catalogo:vaciar:
+    desc: >-
+      Borra de la BD catalogo del stack el catálogo completo de los tenants migrados (con legacy_id; también lo que se creó a
+      mano en ellos). Sin -- --si solo lista; -- --tenant UUID para uno solo. Úsela tras task test:integracion (R364)
+    deps: [imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli catalogo-vaciar {{.CLI_ARGS}}"
+
   proto:gen:
     desc: Regenera los stubs gRPC (internal/snapshots/pb) desde contratos/proto con buf y plugins locales (contenedor)
     cmds:
@@ -106,8 +122,9 @@ tasks:
 
   test:integracion:
     desc: >-
-      Integración (02 T7 y 03 T10): MySQL de prueba recién restaurado, Keycloak del compose (task -d ../plataforma
-      up:identidad) y PostgreSQL de organizacion en Testcontainers
+      Integración (02 T7, 03 T10 y 04 T8): MySQL de prueba recién restaurado, Keycloak del compose (task -d ../plataforma
+      up:identidad) y PostgreSQL de organizacion y catalogo en Testcontainers. Solo catalogo, sin tocar el IdP:
+      task test:integracion -- -run TestCatalogo
     deps: [env]
     vars:
       CAROOT:
@@ -119,4 +136,4 @@ tasks:
       - docker volume create sv-gobuildcache
       - "{{.COMPOSE}} --profile '*' down --remove-orphans"
       - "{{.COMPOSE}} up -d --wait --wait-timeout 180 mysql-prueba"
-      - "{{.COMPOSE}} --profile pruebas run --rm --no-deps pruebas"
+      - "{{.COMPOSE}} --profile pruebas run --rm --no-deps pruebas go test -tags integracion -count=1 -v ./test/integracion/... {{.CLI_ARGS}}"

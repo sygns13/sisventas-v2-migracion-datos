@@ -1,4 +1,4 @@
-// Package pb contiene los stubs Go generados del gRPC interno de Organización
+// Package pb contiene los stubs Go generados del gRPC interno de Organización y Catálogo
 // (task proto:gen; no editar a mano).
 package pb
 
@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Los stubs se generaron desde la copia vigente del proto (proto:gen guarda
+// Los stubs se generaron desde la copia vigente de los protos (proto:gen guarda
 // su manifiesto en PROTO.sha256), la copia cumple su manifiesto y, si está el
 // repo contratos al lado, es igual al original.
 func TestStubsAlDia(t *testing.T) {
@@ -27,17 +27,23 @@ func TestStubsAlDia(t *testing.T) {
 		t.Fatal("stubs gRPC desactualizados respecto de contratos/proto: ejecutar `task proto:gen`")
 	}
 	campos := strings.Fields(string(manif))
-	if len(campos) != 2 {
+	if len(campos) != 4 { // organizacion y catalogo: hash y ruta
 		t.Fatalf("manifiesto inesperado: %q", manif)
 	}
-	copia, err := os.ReadFile("../../../contratos/proto/" + campos[1])
+	for i := 0; i < len(campos); i += 2 {
+		t.Run(campos[i+1], func(t *testing.T) { comprobarProto(t, campos[i], campos[i+1]) })
+	}
+}
+
+func comprobarProto(t *testing.T, hash, ruta string) {
+	copia, err := os.ReadFile("../../../contratos/proto/" + ruta)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := sha256.Sum256(copia); hex.EncodeToString(s[:]) != campos[0] {
+	if s := sha256.Sum256(copia); hex.EncodeToString(s[:]) != hash {
 		t.Fatal("contratos/proto no cumple su manifiesto")
 	}
-	orig, err := os.ReadFile("../../../../contratos/proto/" + campos[1])
+	orig, err := os.ReadFile("../../../../contratos/proto/" + ruta)
 	if os.IsNotExist(err) {
 		t.Skip("sin el repo contratos al lado")
 	}
