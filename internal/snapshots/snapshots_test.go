@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	pbcat "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/catalogo/v1"
+	pbcli "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/clientes/v1"
 	pb "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/organizacion/v1"
 )
 
@@ -91,6 +92,36 @@ func TestSolicitar_Catalogo(t *testing.T) {
 		t.Fatalf("n=%d err=%v tenants=%v", n, err, s.tenants)
 	}
 	if _, err := NuevoCatalogo("", tokenFijo("x"), time.Second); err == nil {
+		t.Fatal("sin dirección debe fallar")
+	}
+}
+
+type servidorClientes struct {
+	pbcli.UnimplementedClientesServiceServer
+	tenants []string
+}
+
+func (s *servidorClientes) SolicitarSnapshots(_ context.Context, r *pbcli.SolicitarSnapshotsRequest) (*pbcli.SolicitarSnapshotsResponse, error) {
+	s.tenants = r.GetTenantIds()
+	return &pbcli.SolicitarSnapshotsResponse{EventosEncolados: 3}, nil
+}
+
+func TestSolicitar_Clientes(t *testing.T) {
+	lis := bufconn.Listen(1 << 16)
+	gs, s := grpc.NewServer(), &servidorClientes{}
+	pbcli.RegisterClientesServiceServer(gs, s)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+	c, err := NuevoClientes("passthrough:///bufnet", tokenFijo("tok"), 5*time.Second,
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Cerrar() })
+	if n, err := c.Solicitar(t.Context(), []string{"a"}); err != nil || n != 3 || !slices.Equal(s.tenants, []string{"a"}) {
+		t.Fatalf("n=%d err=%v tenants=%v", n, err, s.tenants)
+	}
+	if _, err := NuevoClientes("", tokenFijo("x"), time.Second); err == nil {
 		t.Fatal("sin dirección debe fallar")
 	}
 }

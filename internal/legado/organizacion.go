@@ -206,13 +206,7 @@ func LeerOrganizacion(ctx context.Context, db Consultor) (DatosOrganizacion, err
 			return err
 		}},
 		{"tipos_documento", ConsultaTiposDocumento, func(r *sql.Rows) error {
-			var (
-				t       TipoDocumento
-				clave   sql.NullString
-				borrado sql.NullInt64
-			)
-			err := r.Scan(&t.ID, &clave, &borrado)
-			t.Clave, t.Borrado = strings.TrimSpace(clave.String), intPtr(borrado)
+			t, err := escanearTipoDocumento(r)
 			d.TiposDocumento = append(d.TiposDocumento, t)
 			return err
 		}},
@@ -264,6 +258,17 @@ func consultar(ctx context.Context, db Consultor, q string, fila func(*sql.Rows)
 		}
 	}
 	return rows.Err()
+}
+
+func escanearTipoDocumento(r *sql.Rows) (TipoDocumento, error) {
+	var (
+		t       TipoDocumento
+		clave   sql.NullString
+		borrado sql.NullInt64
+	)
+	err := r.Scan(&t.ID, &clave, &borrado)
+	t.Clave, t.Borrado = recortar(clave), intPtr(borrado)
+	return t, err
 }
 
 func escanearEmpresa(r *sql.Rows) (EmpresaOrg, error) {

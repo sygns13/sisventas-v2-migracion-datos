@@ -30,8 +30,8 @@ ORDER BY e.id`
 
 // Columnas que la carga lee, por tabla. La integración crea un usuario MySQL
 // con SELECT solo sobre ellas (GRANT por columna): si una consulta lee otra,
-// MySQL la rechaza. Las de identidad (02 T7), organizacion (03 T10) y catalogo
-// (04 T8).
+// MySQL la rechaza. Las de identidad (02 T7), organizacion (03 T10), catalogo
+// (04 T8) y clientes (05 T8).
 var Columnas = map[string][]string{
 	"users": {"id", "name", "email", "tipo_user_id", "empresa_id", "activo", "borrado", "almacen_id"},
 	"datos_users": {"id", "user_id", "nombres", "apellido_paterno", "apellido_materno", "borrado",
@@ -53,6 +53,8 @@ var Columnas = map[string][]string{
 		"presentacion_id", "afecto_igv", "afecto_isc", "tipo_tasa_isc", "tasa_isc", "activo_lotes", "stock_minimo",
 		"ubicacion", "activo", "borrado"},
 	"detalle_unidad_productos": {"id", "producto_id", "unidad_id", "almacen_id", "codigo_unidad", "activo", "borrado"},
+	"clientes": {"id", "nombre", "tipo_documento_id", "documento", "direccion", "telefono", "correo1", "correo2",
+		"empresa_id", "activo", "borrado"},
 }
 
 // ColumnasProhibidas: credenciales del legado (RETIRAR, design §7).

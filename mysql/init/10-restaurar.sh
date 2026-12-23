@@ -2,7 +2,7 @@
 # Init de mysql-prueba (lo ejecuta el entrypoint de la imagen la primera vez; el datadir es tmpfs: cada `up` empieza de
 # cero). Carga el snapshot de legado-ref (volumen sv-legado-snapshot, de solo lectura) y crea el usuario de solo lectura
 # de la carga con SELECT POR COLUMNA: si una consulta lee una columna de credenciales, MySQL la rechaza
-# (02-identidad T7, 03-organizacion T10, 04-catalogo T8; columnas = internal/legado.Columnas, lo comprueba la integración).
+# (02-identidad T7, 03-organizacion T10, 04-catalogo T8, 05-clientes T8; columnas = internal/legado.Columnas, lo comprueba la integración).
 set -euo pipefail
 if [ ! -s /snapshot/snapshot.sql ]; then
   echo "mysql-prueba: falta el snapshot. Ejecute: task -d ../caracterizacion legado:snapshot" >&2
@@ -28,5 +28,6 @@ GRANT SELECT (id, presentacion, empresa_id, activo, borrado) ON sisventas2019.pr
 GRANT SELECT (id, nombre, cantidad, abreviatura, empresa_id, activo, borrado) ON sisventas2019.unidads TO 'sv_mig_lectura'@'%';
 GRANT SELECT (id, empresa_id, codigo_producto, nombre, composicion, tipo_producto_id, marca_id, presentacion_id, afecto_igv, afecto_isc, tipo_tasa_isc, tasa_isc, activo_lotes, stock_minimo, ubicacion, activo, borrado) ON sisventas2019.productos TO 'sv_mig_lectura'@'%';
 GRANT SELECT (id, producto_id, unidad_id, almacen_id, codigo_unidad, activo, borrado) ON sisventas2019.detalle_unidad_productos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, nombre, tipo_documento_id, documento, direccion, telefono, correo1, correo2, empresa_id, activo, borrado) ON sisventas2019.clientes TO 'sv_mig_lectura'@'%';
 SQL
 echo "mysql-prueba: snapshot cargado y usuario sv_mig_lectura creado"
