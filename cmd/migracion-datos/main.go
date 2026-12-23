@@ -3,6 +3,7 @@
 //	migracion-datos identidad [--dry-run] [--salida DIR] [--timeout 5m]
 //	migracion-datos organizacion [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]
 //	migracion-datos catalogo [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]
+//	migracion-datos clientes [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]
 //
 // identidad (02-identidad T7, H-IDN-08): lee users/datos_users/empresas del
 // MySQL legado (consultas fijas, sin credenciales) y crea en el IdP las
@@ -23,6 +24,10 @@
 // Catálogo y pide un CatalogoSnapshot por tenant. Requiere organizacion antes.
 // Mismas opciones que organizacion.
 //
+// clientes (05-clientes T8, design §7): lee clientes y tipo_documentos; carga
+// la BD de Clientes (con "Clientes varios" en cada tenant) y pide un
+// ClientesSnapshot por tenant. Requiere organizacion antes. Mismas opciones.
+//
 // Configuración (entorno):
 //
 //	SV_MIG_MYSQL_DSN        DSN de go-sql-driver/mysql (usuario de solo lectura)
@@ -33,6 +38,8 @@
 //	SV_MIG_ORG_GRPC         organizacion: gRPC interno (p. ej. organizacion:9090)
 //	SV_MIG_CAT_PG_DSN       catalogo: DSN del rol catalogo_app
 //	SV_MIG_CAT_GRPC         catalogo: gRPC interno (p. ej. catalogo:9090)
+//	SV_MIG_CLI_PG_DSN       clientes: DSN del rol clientes_app
+//	SV_MIG_CLI_GRPC         clientes: gRPC interno (p. ej. clientes:9090)
 package main
 
 import (
@@ -93,6 +100,8 @@ func uso(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "     migracion-datos organizacion-vaciar [--si] [--empresa ID] [--timeout 1m]")
 	_, _ = fmt.Fprintln(w, "     migracion-datos catalogo [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]")
 	_, _ = fmt.Fprintln(w, "     migracion-datos catalogo-vaciar [--si] [--tenant UUID] [--timeout 1m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos clientes [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos clientes-vaciar [--si] [--tenant UUID] [--timeout 1m]")
 }
 
 func run(args []string, out io.Writer) error {
@@ -111,6 +120,10 @@ func run(args []string, out io.Writer) error {
 		return runCatalogo(args[1:], out)
 	case "catalogo-vaciar":
 		return runCatalogoVaciar(args[1:], out)
+	case "clientes":
+		return runClientes(args[1:], out)
+	case "clientes-vaciar":
+		return runClientesVaciar(args[1:], out)
 	}
 	uso(os.Stderr)
 	return errors.New("módulo desconocido")

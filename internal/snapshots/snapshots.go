@@ -17,6 +17,7 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/auth"
 
 	pbcat "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/catalogo/v1"
+	pbcli "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/clientes/v1"
 	pb "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/organizacion/v1"
 )
 
@@ -51,6 +52,21 @@ func NuevoCatalogo(addr string, tokens auth.FuenteToken, timeout time.Duration, 
 	cli := pbcat.NewCatalogoServiceClient(c.conn)
 	c.solicitar = func(ctx context.Context, tenants []string) (int32, error) {
 		r, err := cli.SolicitarSnapshots(ctx, &pbcat.SolicitarSnapshotsRequest{TenantIds: tenants})
+		return r.GetEventosEncolados(), err
+	}
+	return c, nil
+}
+
+// NuevoClientes: cliente de Clientes (p. ej. clientes:9090). Los eventos que
+// cuenta Solicitar son páginas de ClientesSnapshot.
+func NuevoClientes(addr string, tokens auth.FuenteToken, timeout time.Duration, opts ...grpc.DialOption) (*Cliente, error) {
+	c, err := conectar(addr, "clientes", tokens, timeout, opts)
+	if err != nil {
+		return nil, err
+	}
+	cli := pbcli.NewClientesServiceClient(c.conn)
+	c.solicitar = func(ctx context.Context, tenants []string) (int32, error) {
+		r, err := cli.SolicitarSnapshots(ctx, &pbcli.SolicitarSnapshotsRequest{TenantIds: tenants})
 		return r.GetEventosEncolados(), err
 	}
 	return c, nil

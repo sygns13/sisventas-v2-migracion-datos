@@ -9,13 +9,14 @@ import (
 
 var (
 	reAlias = regexp.MustCompile(`\b(?:from|join)\s+([a-z_]+)\s+([a-z0-9]+)\b`)
-	reRef   = regexp.MustCompile("\\b([a-z0-9]+)\\.`?([a-z_]+)`?")
+	reRef   = regexp.MustCompile("\\b([a-z0-9]+)\\.`?([a-z0-9_]+)`?")
 )
 
 // consultas: las de todos los módulos.
 func consultas() map[string]string {
 	out := map[string]string{}
-	for modulo, qs := range map[string]map[string]string{"organizacion": ConsultasOrganizacion, "catalogo": ConsultasCatalogo} {
+	for modulo, qs := range map[string]map[string]string{"organizacion": ConsultasOrganizacion, "catalogo": ConsultasCatalogo,
+		"clientes": ConsultasClientes} {
 		for n, q := range qs {
 			out[modulo+"/"+n] = q
 		}
@@ -66,12 +67,13 @@ func TestConsultas_SinCredenciales(t *testing.T) {
 	}
 }
 
-// Todas las consultas del paquete están en ConsultasOrganizacion o
-// ConsultasCatalogo (la prueba de arriba las revisa a todas).
+// Todas las consultas del paquete están en ConsultasOrganizacion,
+// ConsultasCatalogo o ConsultasClientes (la prueba de arriba las revisa a todas).
 func TestConsultas_Registradas(t *testing.T) {
 	todas := []string{ConsultaUsuarios, ConsultaEmpresas, ConsultaEmpresasOrg, ConsultaAlmacenes, ConsultaConfigs,
 		ConsultaPerfiles, ConsultaUsuariosAlmacen, ConsultaTiposDocumento, ConsultaDistritos, ConsultaPrimeraVenta,
-		ConsultaCategorias, ConsultaMarcas, ConsultaPresentaciones, ConsultaUnidades, ConsultaProductos, ConsultaDetallesUnidad}
+		ConsultaCategorias, ConsultaMarcas, ConsultaPresentaciones, ConsultaUnidades, ConsultaProductos, ConsultaDetallesUnidad,
+		ConsultaClientes}
 	for _, q := range todas {
 		found := false
 		for _, r := range consultas() {
