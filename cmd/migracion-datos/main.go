@@ -2,6 +2,7 @@
 //
 //	migracion-datos identidad [--dry-run] [--salida DIR] [--timeout 5m]
 //	migracion-datos organizacion [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]
+//	migracion-datos catalogo [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]
 //
 // identidad (02-identidad T7, H-IDN-08): lee users/datos_users/empresas del
 // MySQL legado (consultas fijas, sin credenciales) y crea en el IdP las
@@ -16,6 +17,12 @@
 // --dry-run solo informa (lee el catálogo de la BD); --verificar compara la
 // BD y el IdP con el plan al final (con --dry-run, sin cargar).
 //
+// catalogo (04-catalogo T8, design §8): lee tipo_productos, marcas,
+// presentacions, unidads, productos y detalle_unidad_productos (sin precios ni
+// costos: 06 y 07) y el mapeo revisado de unidades SUNAT; carga la BD de
+// Catálogo y pide un CatalogoSnapshot por tenant. Requiere organizacion antes.
+// Mismas opciones que organizacion.
+//
 // Configuración (entorno):
 //
 //	SV_MIG_MYSQL_DSN        DSN de go-sql-driver/mysql (usuario de solo lectura)
@@ -24,6 +31,8 @@
 //	SV_IDP_TOKEN_URL, SV_IDP_CLIENT_ID, SV_IDP_CLIENT_SECRET   cuenta svc-migracion
 //	SV_MIG_PG_DSN           organizacion: DSN del rol organizacion_app
 //	SV_MIG_ORG_GRPC         organizacion: gRPC interno (p. ej. organizacion:9090)
+//	SV_MIG_CAT_PG_DSN       catalogo: DSN del rol catalogo_app
+//	SV_MIG_CAT_GRPC         catalogo: gRPC interno (p. ej. catalogo:9090)
 package main
 
 import (
@@ -82,6 +91,8 @@ func uso(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "uso: migracion-datos identidad [--dry-run] [--salida DIR] [--timeout 5m]")
 	_, _ = fmt.Fprintln(w, "     migracion-datos organizacion [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]")
 	_, _ = fmt.Fprintln(w, "     migracion-datos organizacion-vaciar [--si] [--empresa ID] [--timeout 1m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos catalogo [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos catalogo-vaciar [--si] [--tenant UUID] [--timeout 1m]")
 }
 
 func run(args []string, out io.Writer) error {
@@ -96,6 +107,10 @@ func run(args []string, out io.Writer) error {
 		return runOrganizacion(args[1:], out)
 	case "organizacion-vaciar":
 		return runVaciar(args[1:], out)
+	case "catalogo":
+		return runCatalogo(args[1:], out)
+	case "catalogo-vaciar":
+		return runCatalogoVaciar(args[1:], out)
 	}
 	uso(os.Stderr)
 	return errors.New("módulo desconocido")

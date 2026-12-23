@@ -1,5 +1,6 @@
-# Stubs Go del gRPC interno de Organización (03 design §3.2) desde la copia versionada contratos/proto (copia de
-# ../contratos/proto/sv/organizacion con manifiesto SHA-256; task proto:gen). Solo se usa SolicitarSnapshots (03 T10).
+# Stubs Go del gRPC interno de Organización y Catálogo (03 y 04 design §3.2) desde la copia versionada contratos/proto
+# (de ../contratos/proto/sv/{organizacion,catalogo}, con manifiesto SHA-256; task proto:gen). Solo se usa
+# SolicitarSnapshots (03 T10, 04 T8).
 # Plugins locales (versiones en Taskfile.yml): sin BSR ni internet en la generación. Salida versionada.
 version: v2
 managed:
