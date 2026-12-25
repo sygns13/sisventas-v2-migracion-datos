@@ -1,4 +1,4 @@
-// Package pb contiene los stubs Go generados del gRPC interno de Organización, Catálogo y Clientes
+// Package pb contiene los stubs Go generados del gRPC interno de Organización, Catálogo, Clientes y Precios
 // (task proto:gen; no editar a mano).
 package pb
 
@@ -27,7 +27,7 @@ func TestStubsAlDia(t *testing.T) {
 		t.Fatal("stubs gRPC desactualizados respecto de contratos/proto: ejecutar `task proto:gen`")
 	}
 	campos := strings.Fields(string(manif))
-	if len(campos) != 6 { // catalogo, clientes y organizacion: hash y ruta
+	if len(campos) != 8 { // catalogo, clientes, organizacion y precios: hash y ruta
 		t.Fatalf("manifiesto inesperado: %q", manif)
 	}
 	for i := 0; i < len(campos); i += 2 {

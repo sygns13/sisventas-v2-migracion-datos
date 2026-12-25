@@ -16,7 +16,7 @@ var (
 func consultas() map[string]string {
 	out := map[string]string{}
 	for modulo, qs := range map[string]map[string]string{"organizacion": ConsultasOrganizacion, "catalogo": ConsultasCatalogo,
-		"clientes": ConsultasClientes} {
+		"clientes": ConsultasClientes, "precios": ConsultasPrecios} {
 		for n, q := range qs {
 			out[modulo+"/"+n] = q
 		}
@@ -68,12 +68,12 @@ func TestConsultas_SinCredenciales(t *testing.T) {
 }
 
 // Todas las consultas del paquete están en ConsultasOrganizacion,
-// ConsultasCatalogo o ConsultasClientes (la prueba de arriba las revisa a todas).
+// ConsultasCatalogo, ConsultasClientes o ConsultasPrecios (la prueba de arriba las revisa a todas).
 func TestConsultas_Registradas(t *testing.T) {
 	todas := []string{ConsultaUsuarios, ConsultaEmpresas, ConsultaEmpresasOrg, ConsultaAlmacenes, ConsultaConfigs,
 		ConsultaPerfiles, ConsultaUsuariosAlmacen, ConsultaTiposDocumento, ConsultaDistritos, ConsultaPrimeraVenta,
 		ConsultaCategorias, ConsultaMarcas, ConsultaPresentaciones, ConsultaUnidades, ConsultaProductos, ConsultaDetallesUnidad,
-		ConsultaClientes}
+		ConsultaClientes, ConsultaPreciosProducto, ConsultaPreciosDetalle, ConsultaVentasEmitidas, ConsultaLineasEmitidas}
 	for _, q := range todas {
 		found := false
 		for _, r := range consultas() {

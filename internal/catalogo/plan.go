@@ -29,7 +29,6 @@ package catalogo
 import (
 	"cmp"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -294,7 +293,7 @@ func (pl *planificador) unidades(us []legado.Unidad, mapeo []UnidadMapeo) {
 	nombres, abreviaturas := map[int64]unicos{}, map[int64]unicos{}
 	for _, u := range us {
 		pl.p.Conteos[TablaUnidades].Leidas++
-		factor, exacto := decimal(u.Cantidad)
+		factor, exacto := legado.Decimal(u.Cantidad)
 		m, hay := porID[u.ID]
 		delete(porID, u.ID)
 		switch {
@@ -452,7 +451,7 @@ func (pl *planificador) producto(e *EmpresaPlan, l legado.Producto) (ProductoPla
 		p.PresentacionID = &presentacion.LegacyID
 	}
 	if l.StockMinimo != nil {
-		s, exacto := decimal(l.StockMinimo)
+		s, exacto := legado.Decimal(l.StockMinimo)
 		p.StockMinimo = s
 		if !exacto {
 			pl.avisar(TablaProductos, l.ID, "stock mínimo ajustado a 6 decimales: %q", s)
@@ -479,7 +478,7 @@ func (pl *planificador) isc(p *ProductoPlan, l legado.Producto) {
 	if !es(l.AfectoISC, 1) {
 		return
 	}
-	v, exacto := decimal(l.TasaISC)
+	v, exacto := legado.Decimal(l.TasaISC)
 	switch {
 	case v == "" || v == "0" || (es(l.TipoTasaISC, 1) && *l.TasaISC > 100) || (!es(l.TipoTasaISC, 1) && !es(l.TipoTasaISC, 2)):
 		pl.avisar(TablaProductos, l.ID, "afecto a ISC con tipo o tasa inválidos: se migra sin ISC")
@@ -628,21 +627,6 @@ func buscarMaestro(ms []MaestroPlan, id *int64) *MaestroPlan {
 
 func detalleTexto(d legado.DetalleUnidad) string {
 	return fmt.Sprintf("producto %d, unidad %d, almacén %d, código %q", valor(d.ProductoID), valor(d.UnidadID), valor(d.AlmacenID), d.Codigo)
-}
-
-// decimal: double del legado → numeric(18,6) en su forma canónica ("0.5").
-// "" si es NULL, negativo o no cabe; exacto = false si se perdió algo.
-func decimal(f *float64) (string, bool) {
-	if f == nil {
-		return "", true
-	}
-	if math.IsNaN(*f) || *f < 0 || *f >= 1e12 {
-		return "", false
-	}
-	s := strconv.FormatFloat(*f, 'f', 6, 64)
-	s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
-	v, err := strconv.ParseFloat(s, 64)
-	return s, err == nil && v == *f
 }
 
 func es(v *int, n int) bool { return v != nil && *v == n }

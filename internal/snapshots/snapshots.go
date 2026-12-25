@@ -19,6 +19,7 @@ import (
 	pbcat "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/catalogo/v1"
 	pbcli "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/clientes/v1"
 	pb "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/organizacion/v1"
+	pbpre "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/precios/v1"
 )
 
 // Cliente gRPC de un servicio.
@@ -70,6 +71,39 @@ func NuevoClientes(addr string, tokens auth.FuenteToken, timeout time.Duration, 
 		return r.GetEventosEncolados(), err
 	}
 	return c, nil
+}
+
+// Precios: cliente del motor de Precios. Además de los snapshots, cotiza (06
+// T9: la verificación recalcula ventas del legado; permiso precios:cotizar).
+type Precios struct {
+	*Cliente
+	motor pbpre.MotorPreciosServiceClient
+}
+
+// NuevoPrecios: cliente de Precios (p. ej. precios:9090). Los eventos que
+// cuenta Solicitar son páginas de PreciosSnapshot.
+func NuevoPrecios(addr string, tokens auth.FuenteToken, timeout time.Duration, opts ...grpc.DialOption) (*Precios, error) {
+	c, err := conectar(addr, "precios", tokens, timeout, opts)
+	if err != nil {
+		return nil, err
+	}
+	cli := pbpre.NewMotorPreciosServiceClient(c.conn)
+	c.solicitar = func(ctx context.Context, tenants []string) (int32, error) {
+		r, err := cli.SolicitarSnapshots(ctx, &pbpre.SolicitarSnapshotsRequest{TenantIds: tenants})
+		return r.GetEventosEncolados(), err
+	}
+	return &Precios{Cliente: c, motor: cli}, nil
+}
+
+// Cotizar calcula un documento, con el deadline propio del cliente. El error
+// es el status gRPC, sin envolver: un rechazo lleva DetalleRechazo.
+func (p *Precios) Cotizar(ctx context.Context, r *pbpre.CotizarRequest) (*pbpre.CotizarResponse, error) {
+	if p.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.timeout)
+		defer cancel()
+	}
+	return p.motor.Cotizar(ctx, r)
 }
 
 // conectar abre (perezosamente) la conexión en la red interna. Texto plano: solo dentro de sv-internal, sin puertos publicados

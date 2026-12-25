@@ -213,7 +213,7 @@ func TestDecimal(t *testing.T) {
 		exacto bool
 	}{{nil, "", true}, {f(0), "0", true}, {f(10), "10", true}, {f(0.5), "0.5", true}, {f(100), "100", true},
 		{f(1.0 / 3), "0.333333", false}, {f(-1), "", false}, {f(1e12), "", false}} {
-		if s, ok := decimal(c.v); s != c.s || ok != c.exacto {
+		if s, ok := legado.Decimal(c.v); s != c.s || ok != c.exacto {
 			t.Errorf("decimal(%v) = %q %v", c.v, s, ok)
 		}
 	}
