@@ -16,6 +16,7 @@ import (
 	pbcat "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/catalogo/v1"
 	pbcli "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/clientes/v1"
 	pb "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/organizacion/v1"
+	pbpre "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/precios/v1"
 )
 
 type tokenFijo string
@@ -122,6 +123,53 @@ func TestSolicitar_Clientes(t *testing.T) {
 		t.Fatalf("n=%d err=%v tenants=%v", n, err, s.tenants)
 	}
 	if _, err := NuevoClientes("", tokenFijo("x"), time.Second); err == nil {
+		t.Fatal("sin dirección debe fallar")
+	}
+}
+
+type servidorPrecios struct {
+	pbpre.UnimplementedMotorPreciosServiceServer
+	tenants []string
+}
+
+func (s *servidorPrecios) SolicitarSnapshots(_ context.Context, r *pbpre.SolicitarSnapshotsRequest) (*pbpre.SolicitarSnapshotsResponse, error) {
+	s.tenants = r.GetTenantIds()
+	return &pbpre.SolicitarSnapshotsResponse{EventosEncolados: 3}, nil
+}
+
+func (s *servidorPrecios) Cotizar(ctx context.Context, r *pbpre.CotizarRequest) (*pbpre.CotizarResponse, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	if _, hay := ctx.Deadline(); !hay || !slices.Equal(md.Get("authorization"), []string{"Bearer tok"}) {
+		return nil, status.Error(codes.Unauthenticated, "sin token o sin plazo")
+	}
+	if r.GetTenantId() == "" {
+		return nil, status.Error(codes.FailedPrecondition, "rechazo")
+	}
+	return &pbpre.CotizarResponse{Totales: &pbpre.Totales{Total: "1.00"}}, nil
+}
+
+func TestPrecios(t *testing.T) {
+	lis := bufconn.Listen(1 << 16)
+	gs, s := grpc.NewServer(), &servidorPrecios{}
+	pbpre.RegisterMotorPreciosServiceServer(gs, s)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+	c, err := NuevoPrecios("passthrough:///bufnet", tokenFijo("tok"), 5*time.Second,
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Cerrar() })
+	if n, err := c.Solicitar(t.Context(), []string{"a"}); err != nil || n != 3 || !slices.Equal(s.tenants, []string{"a"}) {
+		t.Fatalf("n=%d err=%v tenants=%v", n, err, s.tenants)
+	}
+	if r, err := c.Cotizar(t.Context(), &pbpre.CotizarRequest{TenantId: "a"}); err != nil || r.GetTotales().GetTotal() != "1.00" {
+		t.Fatalf("%v %v", r, err)
+	}
+	if _, err := c.Cotizar(t.Context(), &pbpre.CotizarRequest{}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := NuevoPrecios("", tokenFijo("x"), time.Second); err == nil {
 		t.Fatal("sin dirección debe fallar")
 	}
 }

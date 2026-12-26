@@ -14,6 +14,7 @@ Spec: [`../../.specs/plan-migracion.md`](../../.specs/plan-migracion.md) y la se
 | `organizacion` | `03-organizacion` T10 | Empresas, almacenes y usuarios → tenants, establecimientos y membresías |
 | `catalogo` | `04-catalogo` T8 | Categorías, marcas, presentaciones, unidades de medida (código SUNAT de `mapeos/unidades-sunat.csv`), productos y unidades de venta |
 | `clientes` | `05-clientes` T8 | Clientes y "Clientes varios" de cada tenant |
+| `precios` | `06-precios-promociones` T9 | Lista de precios "General" y una por almacén con precios propios |
 
 ## Uso rápido
 
@@ -25,9 +26,10 @@ task identidad                  # carga en el IdP del compose; repetible
 task organizacion -- --verificar  # después de identidad; exige organizacion levantado
 task catalogo -- --verificar    # después de organizacion; exige catalogo levantado
 task clientes -- --verificar    # después de organizacion; exige clientes levantado
+task precios -- --verificar     # después de organizacion y catalogo; exige precios levantado
 task test                       # unitarias
 task test:integracion           # MySQL de prueba + Keycloak del compose (recarga los usuarios migrados del IdP)
-task test:integracion -- -run TestCatalogo   # solo catalogo; no toca el IdP (igual TestClientes)
+task test:integracion -- -run TestCatalogo   # solo catalogo; no toca el IdP (igual TestClientes y TestPrecios)
 ```
 
 Requisitos: `../plataforma` con la identidad levantada (`task -d ../plataforma up:identidad`) y el snapshot de

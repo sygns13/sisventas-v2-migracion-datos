@@ -125,6 +125,22 @@ tasks:
     cmds:
       - "{{.COMPOSE}} --profile cli run --rm --no-deps cli clientes-vaciar {{.CLI_ARGS}}"
 
+  precios:
+    desc: >-
+      Módulo precios (06 T9): task precios -- --dry-run | task precios [-- --verificar]. Requiere task organizacion y
+      task catalogo antes y precios levantado (task -d ../plataforma up:precios)
+    deps: [mysql:up, imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli precios --salida /salida --mapeo /mapeos/unidades-sunat.csv {{.CLI_ARGS}}"
+
+  precios:vaciar:
+    desc: >-
+      Borra de la BD precios del stack todas las listas, promociones y topes de descuento de los tenants migrados (con
+      legacy_ref; también lo creado a mano en ellos). Sin -- --si solo lista; -- --tenant UUID para uno solo
+    deps: [imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli precios-vaciar {{.CLI_ARGS}}"
+
   proto:gen:
     desc: Regenera los stubs gRPC (internal/snapshots/pb) desde contratos/proto con buf y plugins locales (contenedor)
     cmds:
@@ -138,9 +154,9 @@ tasks:
 
   test:integracion:
     desc: >-
-      Integración (02 T7, 03 T10, 04 T8 y 05 T8): MySQL de prueba recién restaurado, Keycloak del compose (task -d ../plataforma
-      up:identidad) y PostgreSQL de organizacion, catalogo y clientes en Testcontainers. Solo un módulo, sin tocar
-      el IdP: task test:integracion -- -run TestCatalogo (o TestClientes)
+      Integración (02 T7, 03 T10, 04 T8, 05 T8 y 06 T9): MySQL de prueba recién restaurado, Keycloak del compose (task -d ../plataforma
+      up:identidad) y PostgreSQL de organizacion, catalogo, clientes y precios en Testcontainers. Solo un módulo, sin tocar
+      el IdP: task test:integracion -- -run TestCatalogo (o TestClientes, TestPrecios)
     deps: [env]
     vars:
       CAROOT:

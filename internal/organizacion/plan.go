@@ -449,16 +449,10 @@ func planTasa(e legado.EmpresaOrg, d legado.DatosOrganizacion, hoy time.Time, av
 	if pct == PorcentajeIGV {
 		t.Nombre = "IGV 18 %" // = dominio.NombreTasaIGV de organizacion
 	}
-	switch f, ok := d.PrimeraVenta[e.ID]; {
-	case ok:
-		t.VigenteDesde, t.Origen = f, "primera venta migrada"
-	case e.CreadoEn != nil:
-		t.VigenteDesde, t.Origen = *e.CreadoEn, "creación de la empresa (sin ventas)"
-	default:
-		t.VigenteDesde, t.Origen = hoy, "fecha de la corrida (sin ventas ni fecha de creación)"
+	t.VigenteDesde, t.Origen = legado.InicioVigencia(d.PrimeraVenta, e.ID, e.CreadoEn, hoy)
+	if t.Origen == legado.OrigenCorrida {
 		avisar("empresa %d: sin ventas ni created_at → IGV vigente desde la fecha de la corrida", e.ID)
 	}
-	t.VigenteDesde = time.Date(t.VigenteDesde.Year(), t.VigenteDesde.Month(), t.VigenteDesde.Day(), 0, 0, 0, 0, time.UTC)
 	return t
 }
 

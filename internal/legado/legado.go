@@ -31,7 +31,7 @@ ORDER BY e.id`
 // Columnas que la carga lee, por tabla. La integración crea un usuario MySQL
 // con SELECT solo sobre ellas (GRANT por columna): si una consulta lee otra,
 // MySQL la rechaza. Las de identidad (02 T7), organizacion (03 T10), catalogo
-// (04 T8) y clientes (05 T8).
+// (04 T8), clientes (05 T8) y precios (06 T9).
 var Columnas = map[string][]string{
 	"users": {"id", "name", "email", "tipo_user_id", "empresa_id", "activo", "borrado", "almacen_id"},
 	"datos_users": {"id", "user_id", "nombres", "apellido_paterno", "apellido_materno", "borrado",
@@ -44,15 +44,18 @@ var Columnas = map[string][]string{
 	"departamentos":   {"id", "nombre"},
 	"provincias":      {"id", "nombre", "departamento_id"},
 	"distritos":       {"id", "nombre", "provincia_id"},
-	"ventas":          {"empresa_id", "fecha", "estado", "borrado"},
-	"tipo_productos":  {"id", "tipo", "empresa_id", "activo", "borrado"},
-	"marcas":          {"id", "nombre", "empresa_id", "activo", "borrado"},
-	"presentacions":   {"id", "presentacion", "empresa_id", "activo", "borrado"},
-	"unidads":         {"id", "nombre", "cantidad", "abreviatura", "empresa_id", "activo", "borrado"},
+	"ventas": {"id", "empresa_id", "fecha", "estado", "borrado", "almacen_id", "subtotal_inafecto", "subtotal_exonerado",
+		"subtotal_afecto", "igv", "isc", "total_monto", "cantidad_icbper", "monto_icbper"},
+	"detalle_ventas": {"id", "venta_id", "producto_id", "unidad", "cantidad", "cantidad_real", "precio_venta", "descuento",
+		"tipo_descuento", "precio_total", "borrado"},
+	"tipo_productos": {"id", "tipo", "empresa_id", "activo", "borrado"},
+	"marcas":         {"id", "nombre", "empresa_id", "activo", "borrado"},
+	"presentacions":  {"id", "presentacion", "empresa_id", "activo", "borrado"},
+	"unidads":        {"id", "nombre", "cantidad", "abreviatura", "empresa_id", "activo", "borrado"},
 	"productos": {"id", "empresa_id", "codigo_producto", "nombre", "composicion", "tipo_producto_id", "marca_id",
 		"presentacion_id", "afecto_igv", "afecto_isc", "tipo_tasa_isc", "tasa_isc", "activo_lotes", "stock_minimo",
-		"ubicacion", "activo", "borrado"},
-	"detalle_unidad_productos": {"id", "producto_id", "unidad_id", "almacen_id", "codigo_unidad", "activo", "borrado"},
+		"ubicacion", "activo", "borrado", "precio_unidad"},
+	"detalle_unidad_productos": {"id", "producto_id", "unidad_id", "almacen_id", "codigo_unidad", "activo", "borrado", "precio"},
 	"clientes": {"id", "nombre", "tipo_documento_id", "documento", "direccion", "telefono", "correo1", "correo2",
 		"empresa_id", "activo", "borrado"},
 }
