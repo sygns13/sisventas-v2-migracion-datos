@@ -535,10 +535,11 @@ func (c *carga) guardarProducto(ctx context.Context, legacy int64, n actual[prod
 		nulo(f.ISCSistema), nulo(f.ISCTasa), nulo(f.ISCMonto), f.ControlaLotes, nulo(f.StockMinimo), nulo(f.Ubicacion), f.Activo, ActorMigracion}
 	if existe {
 		c.out.Cambios.ProductosActualizados++
+		// El legado no tiene sistema 03: sin NULL, el precio de la v2 violaría la restricción (P-CAT-12).
 		_, err := c.tx.Exec(ctx, `UPDATE productos SET codigo = $2, nombre = $3, descripcion = $4, categoria_id = $5::text::uuid,
        marca_id = $6::text::uuid, presentacion_id = $7::text::uuid, afectacion_igv = $8, isc_sistema = $9,
-       isc_tasa = $10::text::numeric, isc_monto = $11::text::numeric, controla_lotes = $12, stock_minimo = $13::text::numeric,
-       ubicacion = $14, activo = $15, actualizado_por = $16, actualizado_en = now(), version = $17
+       isc_tasa = $10::text::numeric, isc_monto = $11::text::numeric, isc_precio_sugerido = NULL, controla_lotes = $12,
+       stock_minimo = $13::text::numeric, ubicacion = $14, activo = $15, actualizado_por = $16, actualizado_en = now(), version = $17
 WHERE id = $1`, append(args, n.version)...)
 		return err
 	}

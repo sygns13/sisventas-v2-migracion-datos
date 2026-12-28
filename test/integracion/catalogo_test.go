@@ -289,7 +289,9 @@ func TestCatalogo(t *testing.T) {
 	t.Run("reejecución sobre datos editados", func(t *testing.T) {
 		for _, q := range []string{
 			`UPDATE unidades_medida SET codigo_sunat = 'NIU', version = version + 1 WHERE legacy_id = 4`,
-			`UPDATE productos SET nombre = 'Editado', icbper = true, version = version + 1 WHERE legacy_id = 9`,
+			// Sistema 03 con precio sugerido (04 T10): el legado no lo tiene y la BD solo lo admite en el 03.
+			`UPDATE productos SET nombre = 'Editado', icbper = true, isc_sistema = '03', isc_tasa = 10, isc_monto = NULL,
+       isc_precio_sugerido = 4.5, version = version + 1 WHERE legacy_id = 9`,
 			// La base del producto 18 pasa a otra unidad migrada; la del 1, a una creada en la v2.
 			`UPDATE producto_unidades SET es_base = false WHERE legacy_id IN (14, 5)`,
 			`UPDATE producto_unidades SET es_base = true, factor = 1 WHERE legacy_id = 21`,

@@ -562,9 +562,13 @@ type Isc struct {
 	//
 	//	*Isc_Tasa
 	//	*Isc_Monto
-	Valor         isIsc_Valor `protobuf_oneof:"valor"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Valor isIsc_Valor `protobuf_oneof:"valor"`
+	// Precio de venta al público sugerido, en soles por unidad base, con ISC e
+	// IGV incluidos; > 0, hasta 6 decimales (R506). Solo en el sistema 03; ausente
+	// en productos registrados antes de que existiera el campo (R507).
+	PrecioSugerido *string `protobuf:"bytes,4,opt,name=precio_sugerido,json=precioSugerido,proto3,oneof" json:"precio_sugerido,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Isc) Reset() {
@@ -625,6 +629,13 @@ func (x *Isc) GetMonto() string {
 		if x, ok := x.Valor.(*Isc_Monto); ok {
 			return x.Monto
 		}
+	}
+	return ""
+}
+
+func (x *Isc) GetPrecioSugerido() string {
+	if x != nil && x.PrecioSugerido != nil {
+		return *x.PrecioSugerido
 	}
 	return ""
 }
@@ -809,12 +820,14 @@ const file_sv_catalogo_v1_catalogo_proto_rawDesc = "" +
 	"\x16_codigo_producto_sunatB\x0f\n" +
 	"\r_stock_minimoB\f\n" +
 	"\n" +
-	"_ubicacion\"V\n" +
+	"_ubicacion\"\x98\x01\n" +
 	"\x03Isc\x12\x18\n" +
 	"\asistema\x18\x01 \x01(\tR\asistema\x12\x14\n" +
 	"\x04tasa\x18\x02 \x01(\tH\x00R\x04tasa\x12\x16\n" +
-	"\x05monto\x18\x03 \x01(\tH\x00R\x05montoB\a\n" +
-	"\x05valor\"\xb9\x02\n" +
+	"\x05monto\x18\x03 \x01(\tH\x00R\x05monto\x12,\n" +
+	"\x0fprecio_sugerido\x18\x04 \x01(\tH\x01R\x0eprecioSugerido\x88\x01\x01B\a\n" +
+	"\x05valorB\x12\n" +
+	"\x10_precio_sugerido\"\xb9\x02\n" +
 	"\x0eProductoUnidad\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12(\n" +
 	"\x10unidad_medida_id\x18\x02 \x01(\tR\x0eunidadMedidaId\x12\x16\n" +
