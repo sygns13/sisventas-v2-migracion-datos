@@ -178,13 +178,7 @@ func LeerOrganizacion(ctx context.Context, db Consultor) (DatosOrganizacion, err
 			return err
 		}},
 		{"configs", ConsultaConfigs, func(r *sql.Rows) error {
-			var (
-				c       Config
-				valor   sql.NullString
-				borrado sql.NullInt64
-			)
-			err := r.Scan(&c.Clave, &valor, &c.EmpresaID, &borrado)
-			c.Clave, c.Valor, c.Borrado = strings.TrimSpace(c.Clave), strings.TrimSpace(valor.String), intPtr(borrado)
+			c, err := escanearConfig(r)
 			d.Configs = append(d.Configs, c)
 			return err
 		}},
@@ -289,6 +283,17 @@ func escanearEmpresa(r *sql.Rows) (EmpresaOrg, error) {
 		e.CreadoEn = &t
 	}
 	return e, err
+}
+
+func escanearConfig(r *sql.Rows) (Config, error) {
+	var (
+		c       Config
+		valor   sql.NullString
+		borrado sql.NullInt64
+	)
+	err := r.Scan(&c.Clave, &valor, &c.EmpresaID, &borrado)
+	c.Clave, c.Valor, c.Borrado = strings.TrimSpace(c.Clave), strings.TrimSpace(valor.String), intPtr(borrado)
+	return c, err
 }
 
 func escanearAlmacen(r *sql.Rows) (Almacen, error) {

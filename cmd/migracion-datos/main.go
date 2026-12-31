@@ -5,6 +5,7 @@
 //	migracion-datos catalogo [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]
 //	migracion-datos clientes [--dry-run] [--verificar] [--salida DIR] [--timeout 5m]
 //	migracion-datos precios [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]
+//	migracion-datos inventario [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]
 //
 // identidad (02-identidad T7, H-IDN-08): lee users/datos_users/empresas del
 // MySQL legado (consultas fijas, sin credenciales) y crea en el IdP las
@@ -35,6 +36,12 @@
 // Requiere organizacion y catalogo antes. Mismas opciones que catalogo;
 // --verificar además cotiza cada precio y las últimas ventas (gRPC Cotizar).
 //
+// inventario (07-inventario T9, design §8): lee stocks, lotes, retiros y
+// costos; carga existencias, lotes, kardex y costos en la BD de Inventario,
+// pone ACTIVO el tenant y pide un InventarioSnapshot por tenant. Requiere
+// organizacion y catalogo antes. Mismas opciones que catalogo. El kardex es
+// inmutable: una recarga con diferencias exige inventario-vaciar.
+//
 // Configuración (entorno):
 //
 //	SV_MIG_MYSQL_DSN        DSN de go-sql-driver/mysql (usuario de solo lectura)
@@ -49,6 +56,8 @@
 //	SV_MIG_CLI_GRPC         clientes: gRPC interno (p. ej. clientes:9090)
 //	SV_MIG_PRE_PG_DSN       precios: DSN del rol precios_app (además usa SV_MIG_PG_DSN y SV_MIG_CAT_PG_DSN)
 //	SV_MIG_PRE_GRPC         precios: gRPC interno (p. ej. precios:9090)
+//	SV_MIG_INV_PG_DSN       inventario: DSN del rol inventario_app (además usa SV_MIG_PG_DSN y SV_MIG_CAT_PG_DSN)
+//	SV_MIG_INV_GRPC         inventario: gRPC interno (p. ej. inventario:9090)
 package main
 
 import (
@@ -113,6 +122,8 @@ func uso(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "     migracion-datos clientes-vaciar [--si] [--tenant UUID] [--timeout 1m]")
 	_, _ = fmt.Fprintln(w, "     migracion-datos precios [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]")
 	_, _ = fmt.Fprintln(w, "     migracion-datos precios-vaciar [--si] [--tenant UUID] [--timeout 1m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos inventario [--dry-run] [--verificar] [--mapeo CSV] [--salida DIR] [--timeout 5m]")
+	_, _ = fmt.Fprintln(w, "     migracion-datos inventario-vaciar [--si] [--tenant UUID] [--timeout 1m]")
 }
 
 func run(args []string, out io.Writer) error {
@@ -139,6 +150,10 @@ func run(args []string, out io.Writer) error {
 		return runPrecios(args[1:], out)
 	case "precios-vaciar":
 		return runPreciosVaciar(args[1:], out)
+	case "inventario":
+		return runInventario(args[1:], out)
+	case "inventario-vaciar":
+		return runInventarioVaciar(args[1:], out)
 	}
 	uso(os.Stderr)
 	return errors.New("módulo desconocido")

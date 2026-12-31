@@ -15,6 +15,7 @@ import (
 
 	pbcat "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/catalogo/v1"
 	pbcli "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/clientes/v1"
+	pbinv "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/inventario/v1"
 	pb "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/organizacion/v1"
 	pbpre "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/precios/v1"
 )
@@ -123,6 +124,36 @@ func TestSolicitar_Clientes(t *testing.T) {
 		t.Fatalf("n=%d err=%v tenants=%v", n, err, s.tenants)
 	}
 	if _, err := NuevoClientes("", tokenFijo("x"), time.Second); err == nil {
+		t.Fatal("sin dirección debe fallar")
+	}
+}
+
+type servidorInventario struct {
+	pbinv.UnimplementedInventarioServiceServer
+	tenants []string
+}
+
+func (s *servidorInventario) SolicitarSnapshots(_ context.Context, r *pbinv.SolicitarSnapshotsRequest) (*pbinv.SolicitarSnapshotsResponse, error) {
+	s.tenants = r.GetTenantIds()
+	return &pbinv.SolicitarSnapshotsResponse{EventosEncolados: 3}, nil
+}
+
+func TestSolicitar_Inventario(t *testing.T) {
+	lis := bufconn.Listen(1 << 16)
+	gs, s := grpc.NewServer(), &servidorInventario{}
+	pbinv.RegisterInventarioServiceServer(gs, s)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+	c, err := NuevoInventario("passthrough:///bufnet", tokenFijo("tok"), 5*time.Second,
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Cerrar() })
+	if n, err := c.Solicitar(t.Context(), []string{"a"}); err != nil || n != 3 || !slices.Equal(s.tenants, []string{"a"}) {
+		t.Fatalf("n=%d err=%v tenants=%v", n, err, s.tenants)
+	}
+	if _, err := NuevoInventario("", tokenFijo("x"), time.Second); err == nil {
 		t.Fatal("sin dirección debe fallar")
 	}
 }

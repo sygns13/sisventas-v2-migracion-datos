@@ -18,6 +18,7 @@ import (
 
 	pbcat "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/catalogo/v1"
 	pbcli "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/clientes/v1"
+	pbinv "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/inventario/v1"
 	pb "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/organizacion/v1"
 	pbpre "github.com/sygns13/sisventas-v2-migracion-datos/internal/snapshots/pb/sv/precios/v1"
 )
@@ -68,6 +69,21 @@ func NuevoClientes(addr string, tokens auth.FuenteToken, timeout time.Duration, 
 	cli := pbcli.NewClientesServiceClient(c.conn)
 	c.solicitar = func(ctx context.Context, tenants []string) (int32, error) {
 		r, err := cli.SolicitarSnapshots(ctx, &pbcli.SolicitarSnapshotsRequest{TenantIds: tenants})
+		return r.GetEventosEncolados(), err
+	}
+	return c, nil
+}
+
+// NuevoInventario: cliente de Inventario (p. ej. inventario:9090). Los eventos
+// que cuenta Solicitar son páginas de InventarioSnapshot.
+func NuevoInventario(addr string, tokens auth.FuenteToken, timeout time.Duration, opts ...grpc.DialOption) (*Cliente, error) {
+	c, err := conectar(addr, "inventario", tokens, timeout, opts)
+	if err != nil {
+		return nil, err
+	}
+	cli := pbinv.NewInventarioServiceClient(c.conn)
+	c.solicitar = func(ctx context.Context, tenants []string) (int32, error) {
+		r, err := cli.SolicitarSnapshots(ctx, &pbinv.SolicitarSnapshotsRequest{TenantIds: tenants})
 		return r.GetEventosEncolados(), err
 	}
 	return c, nil
