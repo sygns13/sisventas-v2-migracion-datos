@@ -16,6 +16,7 @@ Solo local (R18): en producción no se migra nada.
 | `catalogo` | `04-catalogo` T8 | design §8; R357–R364 (`preguntas.md` §0.51) |
 | `clientes` | `05-clientes` T8 | design §7; R407–R412 (`preguntas.md` §0.59) |
 | `precios` | `06-precios-promociones` T9 | design §8; R454, R262, R492–R499 (`preguntas.md` §0.68) |
+| `inventario` | `07-inventario` T9 | design §8; R656–R664 (`preguntas.md` §0.90) |
 
 ## Comandos
 
@@ -57,6 +58,12 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
   `-mapa.json`, `-verificacion.json`.
 - `task precios:vaciar [-- --si] [-- --tenant UUID]` — borra de la BD `precios` del stack todas las listas, promociones y topes de
   descuento de los tenants migrados, con el rol `_owner`. Sin `--si` solo lista. Conserva las réplicas.
+- `task inventario -- --dry-run` / `task inventario [-- --verificar]` — mismas opciones; `organizacion` y `catalogo` van antes, e `inventario`
+  levantado (`task -d ../plataforma up:inventario`), con el módulo encendido. Deja el tenant `ACTIVO` (R593). Una recarga solo compara: si
+  cambió el legado o hubo movimientos en la v2, la empresa falla y pide `task inventario:vaciar`. Salida: `inventario-plan.json`,
+  `-resultado.json`, `-mapa.json` (lotes, para `08` y `09`; los lotes sin recibir van en el plan con `cantidad_sin_recibir`), `-verificacion.json`.
+- `task inventario:vaciar [-- --si] [-- --tenant UUID]` — borra de la BD `inventario` del stack **todo** el inventario de los tenants
+  migrados (kardex, lotes, existencias, costos, reservas), con el rol `_owner`; vuelven a `INICIALIZANDO`. Sin `--si` solo lista.
 - `task proto:gen` — stubs gRPC (`internal/snapshots/pb`) desde la copia `contratos/proto` (igual a `../contratos`, con
   manifiesto; la prueba de `pb` lo compara).
 - `task test` (unitarias; una sola: `task test -- -run TestPlanificar_Reglas ./internal/identidad`), `task test:race`
@@ -69,23 +76,24 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
   organización 9101 del IdP (los borra al final). **Gotcha:** como cambian los `tenant_id`, después `task organizacion`
   contra el stack choca con la empresa cargada antes (`ruc`/`legacy_id` únicos; el fallo lo indica):
   `task organizacion:vaciar -- --si` y repetir; en Catálogo el tenant anterior queda huérfano: `task catalogo:vaciar -- --si`
-  y `task catalogo`; lo mismo en Clientes y Precios.
+  y `task catalogo`; lo mismo en Clientes, Precios e Inventario.
 - `task test:integracion -- -run TestCatalogo` — solo Catálogo (PostgreSQL en Testcontainers, migraciones de `../catalogo`):
   **no toca el IdP** (tenant de un doble). Reinicia `mysql-prueba`. Igual `-run TestClientes` (migraciones de `../clientes`);
   `-run TestC` corre los dos. `-run TestPrecios`: BD de Organización, Catálogo y Precios (migraciones de `../precios-promociones`, que
   no son goose); el motor es un doble, así que las ventas de muestra solo se cotizan contra el stack.
+  `-run TestInventario`: BD de Organización, Catálogo e Inventario (migraciones de `../inventario`).
 
 ## Arquitectura
 
 - `cmd/migracion-datos`: `identidad [--dry-run] [--salida DIR] [--timeout 5m]`, `organizacion [--dry-run] [--verificar]
   [--salida DIR] [--timeout 5m]`, `organizacion-vaciar [--si] [--empresa ID]`, `catalogo` (como organizacion, más
-  `--mapeo CSV`), `catalogo-vaciar [--si] [--tenant UUID]`, `clientes` y `clientes-vaciar` (como los de catalogo, sin `--mapeo`), `precios` y `precios-vaciar` (como los de catalogo). Config por entorno: `SV_MIG_MYSQL_DSN` (se le fuerza `parseTime`),
+  `--mapeo CSV`), `catalogo-vaciar [--si] [--tenant UUID]`, `clientes` y `clientes-vaciar` (como los de catalogo, sin `--mapeo`), `precios` y `precios-vaciar`, `inventario` e `inventario-vaciar` (como los de catalogo). Config por entorno: `SV_MIG_MYSQL_DSN` (se le fuerza `parseTime`),
   `SV_MIG_IDP_ADMIN_URL`, `SV_MIG_CLAVE_PRUEBA`, `SV_IDP_TOKEN_URL|CLIENT_ID|CLIENT_SECRET` (svc-migracion,
   `libs-go/auth.TokenSource` + `auth.Transport`); organizacion: `SV_MIG_PG_DSN` (rol `organizacion_app`),
   `SV_MIG_ORG_GRPC` (`organizacion:9090`); catalogo: `SV_MIG_CAT_PG_DSN` (rol `catalogo_app`), `SV_MIG_CAT_GRPC`
   (`catalogo:9090`); clientes: `SV_MIG_CLI_PG_DSN` (rol `clientes_app`), `SV_MIG_CLI_GRPC` (`clientes:9090`);
-  precios: `SV_MIG_PRE_PG_DSN` (rol `precios_app`), `SV_MIG_PRE_GRPC` (`precios:9090`) y los DSN de organizacion y catalogo (ids). Log JSON (`obs.NewJSONLogger`) a stderr; informe a stdout.
-- `internal/legado`: consultas **fijas** (`ConsultasOrganizacion`, que incluye las de identidad, `ConsultasCatalogo`, `ConsultasClientes` y `ConsultasPrecios` las listan todas) y
+  precios: `SV_MIG_PRE_PG_DSN` (rol `precios_app`), `SV_MIG_PRE_GRPC` (`precios:9090`) y los DSN de organizacion y catalogo (ids); inventario: `SV_MIG_INV_PG_DSN` (rol `inventario_app`), `SV_MIG_INV_GRPC` (`inventario:9090`) y esos dos DSN. Log JSON (`obs.NewJSONLogger`) a stderr; informe a stdout.
+- `internal/legado`: consultas **fijas** (`ConsultasOrganizacion`, que incluye las de identidad, `ConsultasCatalogo`, `ConsultasClientes`, `ConsultasPrecios` y `ConsultasInventario` las listan todas) y
   `Columnas` (las únicas que se leen; `mysql/init/10-restaurar.sh` da `GRANT SELECT` exactamente sobre ellas). La
   prueba exige un solo `SELECT`, sin `*`, columnas calificadas con el alias de su tabla y listadas. Nunca `password`,
   `remember_token` ni `verification_token` (prueba sobre el texto + usuario MySQL `sv_mig_lectura` con `GRANT SELECT` por columna en la integración: leer otra da el error 1143).
@@ -124,14 +132,20 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
   derivados que cambian en decimal. `Origen`: ids de las BD de Organización y Catálogo (RLS). `Destino.CargarEmpresa`: una transacción
   por tenant con el candado de listas del servicio; upsert por `legacy_ref` y por lista + unidad; sube `version` solo si cambia. Un
   choque con lo creado en la v2 → fallo, sin escribir nada de la empresa. `Verificar`: BD + `Motor` (`Cotizar`). ICBPER → no se compara.
-- `internal/snapshots`: cliente gRPC `SolicitarSnapshots` de Organización (`Nuevo`), Catálogo (`NuevoCatalogo`), Clientes (`NuevoClientes`) y Precios (`NuevoPrecios`, que además cotiza) (texto plano en `sv-internal`, token por llamada con
+- `internal/inventario`: `Planificar(datos, plan de catalogo)` (puro; hereda sus exclusiones y `Bloqueos`; además `Bloqueos` por empresa,
+  P-INV-07) → `Plan`: existencias, lotes, documentos del kardex (histórico + un `INICIAL` por almacén con stock − historial) y costos sin
+  IGV (tasa de `organizacion.TasaIGV`). `filas.go`: las filas que el plan deja en la BD, con ids UUID v5 (tenant + clave del legado); la
+  carga las inserta si el tenant está vacío y si no las compara, nunca actualiza (kardex inmutable). `Destino.CargarEmpresa`: particiones
+  del kardex antes, luego una transacción por tenant con el candado de `estado_tenant`; módulo apagado o desconocido → fallo. No escribe
+  el outbox: el estado viaja en `InventarioSnapshot`. `Verificar`: design §8 + kardex = físico + cada fila igual al plan.
+- `internal/snapshots`: cliente gRPC `SolicitarSnapshots` de Organización (`Nuevo`), Catálogo (`NuevoCatalogo`), Clientes (`NuevoClientes`), Precios (`NuevoPrecios`, que además cotiza) e Inventario (`NuevoInventario`) (texto plano en `sv-internal`, token por llamada con
   `auth.CredencialesRPC`); stubs generados en `pb/`.
 - `internal/kcadmin`: cliente mínimo de la Admin API (ctx en cada llamada). svc-migracion no lee los roles del realm:
   `platform-admin` sale de `/role-mappings/realm/available` (FGAP solo le deja asignar ese). Grupos sin `id` al crear.
 - `compose.migracion.yaml` (siempre `-p sv-migracion`: `../plataforma/.env` define `COMPOSE_PROJECT_NAME`): `mysql-prueba`
   (red `sv-mig` interna; `mysql/init/10-restaurar.sh` carga el snapshot y crea `sv_mig_lectura`), `cli` (imagen
-  distroless; `sv-mig` + `sv-internal` → `http://keycloak:8080`, `postgres:5432/{organizacion,catalogo,clientes,precios}`,
-  `{organizacion,catalogo,clientes,precios}:9090`) y `pruebas` (Go test; además `sv-edge` y
+  distroless; `sv-mig` + `sv-internal` → `http://keycloak:8080`, `postgres:5432/{organizacion,catalogo,clientes,precios,inventario}`,
+  `{organizacion,catalogo,clientes,precios,inventario}:9090`) y `pruebas` (Go test; además `sv-edge` y
   `auth.<dominio>` → host-gateway con la CA de mkcert para el login real).
 - Permisos de svc-migracion en `../identidad` (R147): FGAP v2 compartido con svc-organizacion (`pol-svc-admin-api`) +
   `map-role` sobre `platform-admin` y `view` sobre `sisventas-api` (`pol-svc-migracion`); `view-users` y
@@ -139,7 +153,7 @@ identidad levantada: `task -d ../plataforma up:identidad`) y el snapshot de `../
   `SV_IDP_MIGRACION_HABILITADO=true`.
 - Mapa `legacy → v2`: en la BD de Organización (`empresas|establecimientos|usuarios_empresa.legacy_id`) y en
   `salida/organizacion-mapa.json`; en la de Catálogo (`legacy_id` de cada tabla) y en `salida/catalogo-mapa.json`; en la de Clientes
-  (`clientes.legacy_id`) y en `salida/clientes-mapa.json`; en la de Precios (`listas_precios.legacy_ref`) y en `salida/precios-mapa.json`. Los
+  (`clientes.legacy_id`) y en `salida/clientes-mapa.json`; en la de Precios (`listas_precios.legacy_ref`) y en `salida/precios-mapa.json`; en la de Inventario (`lotes.legacy_id`) y en `salida/inventario-mapa.json`. Los
   módulos siguientes lo leen de ahí.
 
 ## Reglas de oro

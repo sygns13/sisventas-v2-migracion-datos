@@ -28,7 +28,7 @@ func TestRun_Argumentos(t *testing.T) {
 	if err := run([]string{"organizacion", "--dry-run"}, &b); err == nil || !strings.Contains(err.Error(), "SV_MIG_PG_DSN") {
 		t.Errorf("organizacion sin DSN de PostgreSQL: %v", err)
 	}
-	for _, m := range []string{"catalogo", "catalogo-vaciar", "clientes", "clientes-vaciar", "precios", "precios-vaciar"} {
+	for _, m := range []string{"catalogo", "catalogo-vaciar", "clientes", "clientes-vaciar", "precios", "precios-vaciar", "inventario", "inventario-vaciar"} {
 		if err := run([]string{m, "--no-existe"}, &b); err == nil {
 			t.Errorf("%s: flag desconocido debe fallar", m)
 		}
@@ -41,6 +41,13 @@ func TestRun_Argumentos(t *testing.T) {
 	}
 	if err := run([]string{"precios-vaciar", "--tenant", "x"}, &b); err == nil || !strings.Contains(err.Error(), "--tenant") {
 		t.Errorf("precios-vaciar con tenant inválido: %v", err)
+	}
+	if err := run([]string{"inventario-vaciar", "--tenant", "x"}, &b); err == nil || !strings.Contains(err.Error(), "--tenant") {
+		t.Errorf("inventario-vaciar con tenant inválido: %v", err)
+	}
+	t.Setenv("SV_MIG_INV_PG_DSN", "")
+	if err := run([]string{"inventario", "--dry-run"}, &b); err == nil || !strings.Contains(err.Error(), "SV_MIG_INV_PG_DSN") {
+		t.Errorf("inventario sin DSN de PostgreSQL: %v", err)
 	}
 	t.Setenv("SV_MIG_PRE_PG_DSN", "")
 	if err := run([]string{"precios", "--dry-run"}, &b); err == nil || !strings.Contains(err.Error(), "SV_MIG_PRE_PG_DSN") {

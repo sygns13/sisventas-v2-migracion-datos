@@ -2,7 +2,7 @@
 # Init de mysql-prueba (lo ejecuta el entrypoint de la imagen la primera vez; el datadir es tmpfs: cada `up` empieza de
 # cero). Carga el snapshot de legado-ref (volumen sv-legado-snapshot, de solo lectura) y crea el usuario de solo lectura
 # de la carga con SELECT POR COLUMNA: si una consulta lee una columna de credenciales, MySQL la rechaza
-# (02-identidad T7, 03-organizacion T10, 04-catalogo T8, 05-clientes T8, 06-precios-promociones T9; columnas = internal/legado.Columnas, lo comprueba la integración).
+# (02-identidad T7, 03-organizacion T10, 04-catalogo T8, 05-clientes T8, 06-precios-promociones T9, 07-inventario T9; columnas = internal/legado.Columnas, lo comprueba la integración).
 set -euo pipefail
 if [ ! -s /snapshot/snapshot.sql ]; then
   echo "mysql-prueba: falta el snapshot. Ejecute: task -d ../caracterizacion legado:snapshot" >&2
@@ -26,8 +26,11 @@ GRANT SELECT (id, tipo, empresa_id, activo, borrado) ON sisventas2019.tipo_produ
 GRANT SELECT (id, nombre, empresa_id, activo, borrado) ON sisventas2019.marcas TO 'sv_mig_lectura'@'%';
 GRANT SELECT (id, presentacion, empresa_id, activo, borrado) ON sisventas2019.presentacions TO 'sv_mig_lectura'@'%';
 GRANT SELECT (id, nombre, cantidad, abreviatura, empresa_id, activo, borrado) ON sisventas2019.unidads TO 'sv_mig_lectura'@'%';
-GRANT SELECT (id, empresa_id, codigo_producto, nombre, composicion, tipo_producto_id, marca_id, presentacion_id, afecto_igv, afecto_isc, tipo_tasa_isc, tasa_isc, activo_lotes, stock_minimo, ubicacion, activo, borrado, precio_unidad) ON sisventas2019.productos TO 'sv_mig_lectura'@'%';
-GRANT SELECT (id, producto_id, unidad_id, almacen_id, codigo_unidad, activo, borrado, precio) ON sisventas2019.detalle_unidad_productos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, empresa_id, codigo_producto, nombre, composicion, tipo_producto_id, marca_id, presentacion_id, afecto_igv, afecto_isc, tipo_tasa_isc, tasa_isc, activo_lotes, stock_minimo, ubicacion, activo, borrado, precio_unidad, precio_compra) ON sisventas2019.productos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, producto_id, unidad_id, almacen_id, codigo_unidad, activo, borrado, precio, costo_compra) ON sisventas2019.detalle_unidad_productos TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, producto_id, almacen_id, cantidad, borrado) ON sisventas2019.stocks TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, producto_id, almacen_id, orden, nombre, fecha_ingreso, fecha_vencimiento, activo_vencimiento, cantidad, activo, borrado) ON sisventas2019.lotes TO 'sv_mig_lectura'@'%';
+GRANT SELECT (id, producto_id, almacen_id, lote_id, tipo, cantidad_real, user_id, motivo, fecha, hora, created_at, borrado) ON sisventas2019.retiro_entrada_productos TO 'sv_mig_lectura'@'%';
 GRANT SELECT (id, venta_id, producto_id, unidad, cantidad, cantidad_real, precio_venta, descuento, tipo_descuento, precio_total, borrado) ON sisventas2019.detalle_ventas TO 'sv_mig_lectura'@'%';
 GRANT SELECT (id, nombre, tipo_documento_id, documento, direccion, telefono, correo1, correo2, empresa_id, activo, borrado) ON sisventas2019.clientes TO 'sv_mig_lectura'@'%';
 SQL

@@ -173,7 +173,7 @@ func TestPrecios(t *testing.T) {
 	// (1) Solo SELECT, y solo las columnas listadas.
 	t.Run("usuario de solo lectura", func(t *testing.T) {
 		for _, q := range []string{"SELECT v.cliente_id FROM ventas v LIMIT 1", "SELECT l.precio_compra FROM detalle_ventas l LIMIT 1",
-			"SELECT p.precio_compra FROM productos p LIMIT 1", "SELECT d.costo_compra FROM detalle_unidad_productos d LIMIT 1"} {
+			"SELECT p.user_id FROM productos p LIMIT 1", "SELECT d.user_id FROM detalle_unidad_productos d LIMIT 1"} {
 			var x any
 			if err := lectura.QueryRowContext(ctx, q).Scan(&x); err == nil || !strings.Contains(err.Error(), "1143") {
 				t.Errorf("%s: err = %v (se esperaba 1143)", q, err)

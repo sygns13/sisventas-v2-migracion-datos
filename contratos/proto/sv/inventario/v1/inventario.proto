@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+// Inventario: gRPC interno (07-inventario design §4.2; ADR-003). Llamado con
+// cuentas de servicio (02 design §2); el tenant viaja en la petición solo para
+// ellas (IDN-R2). Decimales como string (ADR-013).
+package sv.inventario.v1;
+
+// InventarioService responde sobre existencias y movimientos de un tenant.
+service InventarioService {
+  // ExistenciasYMovimientos resume el producto en todos los establecimientos.
+  // Un producto sin existencias ni movimientos, o que Inventario aún no
+  // conoce, devuelve todo en cero. Con el módulo apagado (ADR-014) responde
+  // igual, con las existencias congeladas y el histórico.
+  rpc ExistenciasYMovimientos(ExistenciasYMovimientosRequest) returns (ExistenciasYMovimientosResponse);
+  // ObtenerExistencias devuelve las existencias pedidas; las que no existen se
+  // omiten. Con el módulo apagado, las congeladas.
+  rpc ObtenerExistencias(ObtenerExistenciasRequest) returns (ObtenerExistenciasResponse);
+  // SolicitarSnapshots encola las páginas de InventarioSnapshot de cada tenant (ADR-015 §7).
+  rpc SolicitarSnapshots(SolicitarSnapshotsRequest) returns (SolicitarSnapshotsResponse);
+}
+
+message ExistenciasYMovimientosRequest {
+  // UUIDv7 del tenant.
+  string tenant_id = 1;
+  // UUIDv7 del producto.
+  string producto_id = 2;
+}
+
+message ExistenciasYMovimientosResponse {
+  // Existencia física en unidad base, suma de los establecimientos; decimal ≥ 0 como string (ADR-013).
+  string fisico_total = 1;
+  // Tiene al menos un movimiento, de cualquier fecha.
+  bool tiene_movimientos = 2;
+  // Tiene reservas vigentes.
+  bool tiene_reservas = 3;
+  // Unidades de venta (ProductoUnidad.id de Catálogo) usadas en algún movimiento.
+  repeated string producto_unidad_ids_con_movimientos = 4;
+}
+
+message ObtenerExistenciasRequest {
+  // UUIDv7 del tenant.
+  string tenant_id = 1;
+  // De 1 a 500 (fuera de rango → INVALID_ARGUMENT).
+  repeated ClaveExistencia claves = 2;
+}
+
+// ClaveExistencia identifica una existencia dentro del tenant (INV-R1).
+message ClaveExistencia {
+  // UUIDv7 del producto.
+  string producto_id = 1;
+  // UUIDv7 del establecimiento.
+  string establecimiento_id = 2;
+}
+
+message ObtenerExistenciasResponse {
+  // Sin orden garantizado.
+  repeated Existencia existencias = 1;
+}
+
+// Existencia de un producto en un establecimiento, en unidad base.
+message Existencia {
+  string producto_id = 1;
+  string establecimiento_id = 2;
+  string fisico = 3;
+  string reservado = 4;
+  // fisico − reservado.
+  string disponible = 5;
+  // Stock mínimo del producto en Catálogo; ausente = sin mínimo.
+  optional string minimo = 6;
+  EstadoStock estado = 7;
+  // Soles por unidad base; ausente = sin costo conocido.
+  optional string costo_promedio = 8;
+}
+
+enum EstadoStock {
+  ESTADO_STOCK_UNSPECIFIED = 0;
+  ESTADO_STOCK_OK = 1;
+  // Disponible menor o igual al mínimo.
+  ESTADO_STOCK_BAJO = 2;
+  // Disponible 0.
+  ESTADO_STOCK_AGOTADO = 3;
+}
+
+message SolicitarSnapshotsRequest {
+  // Tenants a publicar; vacío = todos (solo svc-migracion).
+  repeated string tenant_ids = 1;
+}
+
+message SolicitarSnapshotsResponse {
+  // Eventos InventarioSnapshot (páginas) encolados en el outbox.
+  int32 eventos_encolados = 1;
+}

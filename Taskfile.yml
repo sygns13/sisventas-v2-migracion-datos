@@ -141,6 +141,22 @@ tasks:
     cmds:
       - "{{.COMPOSE}} --profile cli run --rm --no-deps cli precios-vaciar {{.CLI_ARGS}}"
 
+  inventario:
+    desc: >-
+      Módulo inventario (07 T9): task inventario -- --dry-run | task inventario [-- --verificar]. Requiere task organizacion y
+      task catalogo antes e inventario levantado (task -d ../plataforma up:inventario)
+    deps: [mysql:up, imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli inventario --salida /salida --mapeo /mapeos/unidades-sunat.csv {{.CLI_ARGS}}"
+
+  inventario:vaciar:
+    desc: >-
+      Borra de la BD inventario del stack TODO el inventario de los tenants migrados (kardex, lotes, existencias, costos y
+      reservas; también lo creado en la v2). Sin -- --si solo lista; -- --tenant UUID para uno solo
+    deps: [imagen]
+    cmds:
+      - "{{.COMPOSE}} --profile cli run --rm --no-deps cli inventario-vaciar {{.CLI_ARGS}}"
+
   proto:gen:
     desc: Regenera los stubs gRPC (internal/snapshots/pb) desde contratos/proto con buf y plugins locales (contenedor)
     cmds:
@@ -154,9 +170,9 @@ tasks:
 
   test:integracion:
     desc: >-
-      Integración (02 T7, 03 T10, 04 T8, 05 T8 y 06 T9): MySQL de prueba recién restaurado, Keycloak del compose (task -d ../plataforma
-      up:identidad) y PostgreSQL de organizacion, catalogo, clientes y precios en Testcontainers. Solo un módulo, sin tocar
-      el IdP: task test:integracion -- -run TestCatalogo (o TestClientes, TestPrecios)
+      Integración (02 T7, 03 T10, 04 T8, 05 T8, 06 T9 y 07 T9): MySQL de prueba recién restaurado, Keycloak del compose (task -d ../plataforma
+      up:identidad) y PostgreSQL de organizacion, catalogo, clientes, precios e inventario en Testcontainers. Solo un módulo, sin tocar
+      el IdP: task test:integracion -- -run TestCatalogo (o TestClientes, TestPrecios, TestInventario)
     deps: [env]
     vars:
       CAROOT:

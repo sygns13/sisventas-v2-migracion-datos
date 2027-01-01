@@ -428,22 +428,31 @@ func planEmpresa(e legado.EmpresaOrg, orgs map[int64]identidad.EmpresaPlan, ubig
 	return ep, "", ""
 }
 
-func planTasa(e legado.EmpresaOrg, d legado.DatosOrganizacion, hoy time.Time, avisar func(string, ...any)) Tasa {
-	valor, origen := "", ""
-	for _, c := range d.Configs {
+// TasaIGV: porcentaje de la tasa predeterminada que se migra para una empresa
+// (configs.igv_peru, del tenant o global). ok = falso: el valor del legado no
+// es válido y rige PorcentajeIGV. También la usa inventario (costos sin IGV).
+func TasaIGV(configs []legado.Config, empresa int64) (pct, valor string, ok bool) {
+	propia := false
+	for _, c := range configs {
 		if c.Clave != "igv_peru" || esUno(c.Borrado) {
 			continue
 		}
-		if c.EmpresaID == e.ID {
-			valor, origen = c.Valor, "empresa"
-		} else if c.EmpresaID == 0 && origen == "" {
+		if c.EmpresaID == empresa {
+			valor, propia = c.Valor, true
+		} else if c.EmpresaID == 0 && !propia {
 			valor = c.Valor
 		}
 	}
-	pct, ok := porcentaje(valor)
+	if pct, ok = porcentaje(valor); !ok {
+		pct = PorcentajeIGV
+	}
+	return pct, valor, ok
+}
+
+func planTasa(e legado.EmpresaOrg, d legado.DatosOrganizacion, hoy time.Time, avisar func(string, ...any)) Tasa {
+	pct, valor, ok := TasaIGV(d.Configs, e.ID)
 	if !ok {
 		avisar("empresa %d: igv_peru %q no válido → %s (ADR-013)", e.ID, valor, PorcentajeIGV)
-		pct = PorcentajeIGV
 	}
 	t := Tasa{Nombre: "IGV " + strings.TrimSuffix(strings.TrimSuffix(pct, "0"), ".0") + " %", Porcentaje: pct}
 	if pct == PorcentajeIGV {
